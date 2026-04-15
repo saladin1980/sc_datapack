@@ -603,6 +603,7 @@ json_records = []
 for laser in lasers:
     json_records.append({
         "category":           "laser",
+        "class_name":         laser["file"],
         "name":               laser["name"],
         "manufacturer":       laser["mfr"],
         "size":               laser["size"],
@@ -617,6 +618,7 @@ for laser in lasers:
 for mod in active_modules:
     json_records.append({
         "category":   "active_module",
+        "class_name": mod["file"],
         "name":       mod["name"],
         "manufacturer": mod["mfr"],
         "size":       None,
@@ -627,6 +629,7 @@ for mod in active_modules:
 for mod in passive_modules:
     json_records.append({
         "category":   "passive_module",
+        "class_name": mod["file"],
         "name":       mod["name"],
         "manufacturer": mod["mfr"],
         "size":       None,
@@ -637,6 +640,7 @@ for mod in passive_modules:
 for gadget in gadgets:
     json_records.append({
         "category":   "fps_gadget",
+        "class_name": gadget["file"],
         "name":       gadget["name"],
         "manufacturer": gadget["mfr"],
         "size":       gadget["size"],

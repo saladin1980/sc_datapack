@@ -149,9 +149,22 @@ def scan_all_components(uuid_idx, cls_idx, loc_idx, mfr_idx):
             parts_lc = {p.lower() for p in xml_file.parts}
             if parts_lc & SKIP_DIRS:
                 continue
-            # Skip templates and suffixed test variants
+            # Skip dev/internal variants and ship-specific baked-in components
             stem_lc = xml_file.stem.lower()
-            if any(s in stem_lc for s in ("_template", "_test", "_placeholder")):
+            _STEM_SKIP = (
+                "_template", "_test", "_placeholder", "_dummy",
+                "_nodraw", "_lowpoly", "_debug", "_npc_", "_ai_", "_s42_",
+            )
+            if any(s in stem_lc for s in _STEM_SKIP):
+                continue
+            # Ship-specific components — baked into a capital ship hull, not sold standalone.
+            # Identified by having a specific ship name embedded in the class identifier.
+            _SHIP_SPECIFIC = (
+                "_idris_", "_bengal_", "_javelin_", "_hammerhead_", "_polaris_",
+                "_carrack_", "_perseus_", "_nautilus_", "_reclaimer_", "_orion_",
+                "_890_", "_600i_", "_caterpillar_",
+            )
+            if any(s in stem_lc for s in _SHIP_SPECIFIC):
                 continue
 
             try:

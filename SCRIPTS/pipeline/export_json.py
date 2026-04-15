@@ -300,6 +300,7 @@ def armor_to_records(items):
                 "reduce_absolute": s.get("reduc_a", 0),
             })
         records.append({
+            "class_name":        item.get("file", ""),
             "name":              item.get("name", "") or item.get("file", ""),
             "slot":              item.get("slot", ""),
             "tier":              item.get("tier", ""),

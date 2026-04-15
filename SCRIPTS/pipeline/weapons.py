@@ -258,6 +258,31 @@ def _get_scu(root):
 
 
 # ---------------------------------------------------------------------------
+# Skip filters
+# ---------------------------------------------------------------------------
+
+_WEAPON_STEM_SKIP = (
+    "_lowpoly", "_dummy", "_nodraw", "_template",
+    "_test", "_debug", "_placeholder", "_npc_", "_ai_", "_s42_",
+)
+# Capital ship / mission-critical ships that have weapons baked into their hull.
+# These weapons are not sold in shops and can't be equipped by players.
+_WEAPON_SHIP_SPECIFIC = (
+    "_idris_", "_bengal_", "_javelin_", "_hammerhead_", "_polaris_",
+    "_carrack_", "_perseus_", "_nautilus_", "_reclaimer_", "_orion_",
+    "_890_", "_600i_", "_caterpillar_", "bengal_", "_bespoke",
+)
+
+def _weapon_should_skip(stem):
+    s = stem.lower()
+    if any(p in s for p in _WEAPON_STEM_SKIP):
+        return True
+    if any(p in s for p in _WEAPON_SHIP_SPECIFIC):
+        return True
+    return False
+
+
+# ---------------------------------------------------------------------------
 # Parsers
 # ---------------------------------------------------------------------------
 
@@ -420,6 +445,8 @@ def scan_all_weapons(loc_idx, mfr_idx, ammo_idx, uuid_idx):
     print(f"Ship weapons: {len(ship_files)} files...")
     sys.stdout.flush()
     for i, path in enumerate(ship_files, 1):
+        if _weapon_should_skip(path.stem):
+            continue
         item = parse_ship_weapon(path, loc_idx, mfr_idx, ammo_idx)
         if item:
             weapons.append(item)
@@ -431,6 +458,8 @@ def scan_all_weapons(loc_idx, mfr_idx, ammo_idx, uuid_idx):
     print(f"FPS weapons: {len(fps_files)} files...")
     sys.stdout.flush()
     for i, path in enumerate(fps_files, 1):
+        if _weapon_should_skip(path.stem):
+            continue
         item = parse_fps_weapon(path, loc_idx, mfr_idx, ammo_idx, uuid_idx)
         if item:
             weapons.append(item)

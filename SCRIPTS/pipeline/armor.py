@@ -314,7 +314,10 @@ def parse_armor_item(path, uuid_idx, mfr_idx, loc_idx, dmg_idx):
 # ── Scanner ───────────────────────────────────────────────────────────────────
 
 # Skip patterns for non-player variants
-_SKIP_PATTERNS = ("_nodraw", "_ai_", "_npc_", "_s42_", "_mannequin")
+_SKIP_PATTERNS = (
+    "_nodraw", "_ai_", "_npc_", "_s42_", "_mannequin",
+    "_lowpoly", "_dummy", "_template", "_test", "_debug", "_placeholder",
+)
 _SKIP_PREFIXES = frozenset({"entityclassdefinition", "backpack_nodraw"})
 
 def _should_skip(stem):
