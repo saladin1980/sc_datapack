@@ -319,7 +319,6 @@ for group, tables in sorted(tables_by_location.items()):
                 "max_results":arch_ref["max"],
             })
         json_records.append({
-            "file":       t["file"],
             "name":       t["name"],
             "category":   group,
             "rarity":     t.get("rarity", ""),

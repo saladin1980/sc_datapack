@@ -606,7 +606,6 @@ for laser in lasers:
         "name":               laser["name"],
         "manufacturer":       laser["mfr"],
         "size":               laser["size"],
-        "file":               laser["file"],
         "filter_modifier":    laser["filter"],
         "instability_modifier":laser["instab"],
         "charge_rate_modifier":laser["rate"],
@@ -621,7 +620,6 @@ for mod in active_modules:
         "name":       mod["name"],
         "manufacturer": mod["mfr"],
         "size":       None,
-        "file":       mod["file"],
         "charges":    int(mod["charges"]) if mod["charges"] is not None else None,
         "lifetime_s": mod["lifetime"],
         "stats":      [{"label": l, "value": v} for l, v in mod["stats"]],
@@ -632,7 +630,6 @@ for mod in passive_modules:
         "name":       mod["name"],
         "manufacturer": mod["mfr"],
         "size":       None,
-        "file":       mod["file"],
         "charges":    None,
         "lifetime_s": None,
         "stats":      [{"label": l, "value": v} for l, v in mod["stats"]],
@@ -643,7 +640,6 @@ for gadget in gadgets:
         "name":       gadget["name"],
         "manufacturer": gadget["mfr"],
         "size":       gadget["size"],
-        "file":       gadget["file"],
         "stats":      [{"label": l, "value": v} for l, v in gadget["stats"]],
     })
 

@@ -655,9 +655,7 @@ for bp in blueprints:
         "part":        bp["part"],
         "weight":      bp.get("weight", ""),
         "tint":        bp.get("tint", ""),
-        "is_base":     bp["is_base"],
         "craft_time":  bp["craft_time"],
-        "file":        bp["stem"],
         "materials": [
             {
                 "slot":        s["name"],

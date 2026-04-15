@@ -226,8 +226,6 @@ def ships_to_records(ships):
         records.append({
             "class_name":        cn,
             "name":              name,
-            "canonical_name":    canonical_name,  # ship name without mfr prefix — UEX join key
-            "uex_id":            None,             # populated later via UEX API match
             "manufacturer":      s.get("mfr_name", ""),
             "manufacturer_code": mfr_code,
             "career":            _clean_career(s.get("career", "")),
@@ -303,7 +301,6 @@ def armor_to_records(items):
             })
         records.append({
             "name":              item.get("name", "") or item.get("file", ""),
-            "file":              item.get("file", ""),
             "slot":              item.get("slot", ""),
             "tier":              item.get("tier", ""),
             "manufacturer":      item.get("mfr", ""),
@@ -348,7 +345,6 @@ def weapons_to_records(weapons):
             rec.update({
                 "fire_rate_rpm":   w.get("fire_rate", 0),
                 "ammo_speed_ms":   _rnd(ammo.get("speed", 0), 1),
-                "ammo_lifetime_s": _rnd(ammo.get("lifetime", 0), 3),
                 "dmg_physical":    _rnd(ammo.get("dmg_physical", 0)),
                 "dmg_energy":      _rnd(ammo.get("dmg_energy", 0)),
                 "dmg_distortion":  _rnd(ammo.get("dmg_distortion", 0)),
@@ -361,7 +357,7 @@ def weapons_to_records(weapons):
                 "attachment_slots": w.get("attachment_slots", []),
             })
         elif cat == "attachment":
-            rec["tags"] = w.get("tags", "")
+            pass  # no attachment-specific fields shown in HTML
         records.append(rec)
     return records
 
@@ -382,7 +378,6 @@ def vehicles_to_records(vehicles):
             continue
         records.append({
             "name":              v.get("name", "") or v.get("file", ""),
-            "file":              v.get("file", ""),
             "manufacturer":      v.get("mfr", ""),
             "manufacturer_code": v.get("mfr_code", ""),
             "career":            v.get("career", ""),
@@ -414,17 +409,13 @@ def items_to_records(items):
         if not v or not v.get("name"):
             continue
         records.append({
-            "name":              v.get("name", ""),
-            "file":              v.get("file", ""),
-            "category":          v.get("display_cat", ""),
-            "type":              v.get("type", ""),
-            "subtype":           v.get("subtype", ""),
-            "manufacturer":      v.get("mfr", ""),
-            "manufacturer_code": v.get("mfr_code", ""),
-            "size":              v.get("size", ""),
-            "grade":             v.get("grade", ""),
-            "micro_scu":         v.get("micro_scu", 0),
-            "tags":              v.get("tags", ""),
+            "name":         v.get("name", ""),
+            "category":     v.get("display_cat", ""),
+            "subtype":      v.get("subtype", ""),
+            "manufacturer": v.get("mfr", ""),
+            "size":         v.get("size", ""),
+            "grade":        v.get("grade", ""),
+            "micro_scu":    v.get("micro_scu", 0),
         })
     return records
 
@@ -443,13 +434,12 @@ def shops_to_records(rows):
     records = []
     for r in rows:
         records.append({
-            "shop_file":  r.get("shop_file", ""),   # raw filename — unique shop identifier
-            "shop":       r.get("shop", ""),         # human-readable shop name
-            "location":   r.get("location", ""),     # human-readable location
-            "class_name": r.get("class_name"),       # DataCore class — join key to other tables
-            "name":       r.get("name", ""),         # display name (from localization)
-            "category":   r.get("category", ""),     # derived from XML path
-            "buy_auec":   r.get("buy_auec", 0),      # price to buy from shop (aUEC)
-            "sell_auec":  r.get("sell_auec", 0),     # price shop pays when selling to it (aUEC)
+            "shop":       r.get("shop", ""),
+            "location":   r.get("location", ""),
+            "class_name": r.get("class_name"),
+            "name":       r.get("name", ""),
+            "category":   r.get("category", ""),
+            "buy_auec":   r.get("buy_auec", 0),
+            "sell_auec":  r.get("sell_auec", 0),
         })
     return records
