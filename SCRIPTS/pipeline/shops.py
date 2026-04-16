@@ -22,7 +22,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from config.settings import P4K_PATH, OUTPUT_DIR, REPORTS_DIR, GAME_VERSION
 
 from pipeline.ships import build_uuid_index, build_localization_index
-from pipeline.export_json import write_json, shops_to_records
 
 RECORDS_DIR = OUTPUT_DIR / "Data" / "Libs" / "foundry" / "records"
 SHOPINV_DIR = OUTPUT_DIR / "Data" / "Scripts" / "ShopInventories"
@@ -488,14 +487,49 @@ def run():
     print(f"HTML: {out_html} ({len(html)//1024}KB)")
     sys.stdout.flush()
 
-    # JSON
-    records   = shops_to_records(rows)
+    # JSON — shop-first grouped format
+    import json
+    import datetime
+    from config.settings import GAME_VERSION
+    json_dir = REPORTS_DIR / "JSON"
+    json_dir.mkdir(parents=True, exist_ok=True)
+
+    # Group rows by (shop, location)
+    from collections import OrderedDict
+    shop_groups = OrderedDict()
+    for r in rows:
+        key = (r["shop"], r["location"])
+        if key not in shop_groups:
+            shop_groups[key] = []
+        buy = r.get("buy_auec") or None
+        sell = r.get("sell_auec") or None
+        shop_groups[key].append({
+            "class-name": r.get("class_name", ""),
+            "name":       r.get("name", ""),
+            "category":   r.get("category", ""),
+            "buy-auec":   buy if buy else None,
+            "sell-auec":  None,   # no sell prices in current data
+        })
+
+    shops_list = [
+        {"shop": k[0], "location": k[1], "inventory": v}
+        for k, v in shop_groups.items()
+    ]
+
     shops_set = {r["shop_file"] for r in rows}
     items_set = {r["class_name"] for r in rows if r["class_name"]}
-    out_json  = write_json(records, "shops.json", extra_meta={
-        "shops":        len(shops_set),
-        "unique_items": len(items_set),
-    })
+    payload = {
+        "meta": {
+            "game_version":  GAME_VERSION,
+            "generated_at":  datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "count":         len(rows),
+            "shops":         len(shops_set),
+            "unique_items":  len(items_set),
+        },
+        "shops": shops_list,
+    }
+    out_json = json_dir / "shops.json"
+    out_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"JSON: {out_json} ({out_json.stat().st_size//1024}KB)")
     sys.stdout.flush()
 

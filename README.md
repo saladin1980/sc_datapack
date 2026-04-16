@@ -124,28 +124,31 @@ python SCRIPTS\pipeline\loot_report.py                 # loot tables report + lo
 ## JSON exports
 
 Every report (except the interactive calculator) also writes a JSON file to `reports\JSON\`.
-All files share the same envelope:
+
+All files share the same meta envelope, then a domain-specific key with structured data (hyphen-case keys throughout):
 
 ```json
 {
   "meta": { "game_version": "4.7.0-live.11592622", "generated_at": "...", "count": 257 },
-  "data": [ { ... } ]
+  "<type>": { ... }
 }
 ```
 
-| File | Records | Key fields |
+Schemas for each file are documented in `JSONTEMPLATES/`.
+
+| File | Domain key | Structure |
 |---|---|---|
-| `ships.json` | 257 | `class_name`, `canonical_name`, `manufacturer_code`, `career`, `role`, `ins_wait_min`, `hardpoints[]`, `systems[]` |
-| `components.json` | 1,791 | `class`, `name`, `manufacturer_code`, `stats [{label, value}]` |
-| `armor.json` | 2,208 | `damage_resistance {}`, `signatures`, `temp_range`, `radiation` |
-| `weapons.json` | 618 | `category` (ship/fps/attachment), `damage_by_type {}`, `fire_rate`, `range` |
-| `ground_vehicles.json` | 27 | `dimensions`, `insurance`, `crew`, `drive_type` |
-| `items.json` | 501 | `category`, `manufacturer`, `size`, `grade` |
-| `shops.json` | 6,300+ | Flat join: one row per shop × item. `shop`, `location`, `class_name`, `buy_auec`, `sell_auec` |
-| `mining.json` | — | Multi-section: `elements []`, `compositions []`, `planet_mineables []` |
-| `mining_gear.json` | — | `category` (laser/active_module/passive_module/fps_gadget), stat modifiers |
-| `crafting.json` | 998 | `family`, `part`, `craft_time`, `materials [{slot, mineral, quantity_scu}]` |
-| `loot_tables.json` | 190 | `category`, `archetypes [{name, weight, max_results}]` |
+| `ships.json` | `ships` | Flat array — each ship has `id`, `name`, `manufacturer`, `variant`, `stats.flight {}`, `ports []` (flat adjacency list), `shops []` |
+| `components.json` | `components` | Category-grouped — `categories[]` → `items[]`. Each item has `class-name`, `name`, `manufacturer`, `size`, `grade`, `stats [{label, value}]`, `shops []` |
+| `armor.json` | `armor` | Slot-grouped — `slots[]` (helmet/torso/arms/legs/undersuit/backpack) → `items[]`. Each item has nested `stats { damage-resistance {}, temperature {}, radiation {}, signatures [] }` |
+| `weapons.json` | `weapons` | Category-grouped — `categories[]` (ship/fps/attachments) → `items[]`. Ship/FPS items have `stats { damage {}, fire-rate-rpm, range {} }` |
+| `ground_vehicles.json` | `vehicles` | `list[]` — each vehicle has `stats { dimensions-m {}, insurance {} }` |
+| `items.json` | `items` | Category-grouped — `categories[]` → `items[]`. Categories: food-drink, medical-stim, melee, throwable, deployable, tool-gadget, hacking-tool, misc |
+| `shops.json` | `shops` | Shop-grouped — one entry per terminal: `{ shop, location, inventory [] }`. Each inventory item has `class-name`, `buy-auec`, `sell-auec` |
+| `mining.json` | *(flat)* | Three peer arrays at top level: `elements []`, `compositions []`, `planet-mineables []`. Each element has `optimal-window { mid, thin }`, `locations []` |
+| `mining_gear.json` | `mining-gear` | Category-grouped — categories: mining-laser, mining-module-active, mining-module-passive, mining-gadget |
+| `crafting.json` | `crafting` | Category-grouped — categories: ammo/armour/weapons → `items []` → `variants []` → `slots []`. Each slot has `mineral`, `quantity-scu`, `stat-modifiers []` |
+| `loot_tables.json` | `loot` | Category-grouped — `categories []` → `loot-tables []` → `archetypes []`. Each archetype has `weight`, `max-results` |
 
 ---
 

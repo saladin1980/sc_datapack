@@ -838,13 +838,99 @@ def run():
     out_path.write_text(html, encoding="utf-8")
     print(f"Written -> {out_path}  ({len(html):,} bytes)")
 
-    from pipeline.export_json import weapons_to_records, write_json
-    json_records = weapons_to_records(weapons)
-    json_out = write_json(
-        json_records, "weapons.json",
-        extra_meta={"ship_weapons": n_ship, "fps_weapons": n_fps, "attachments": n_att},
-    )
-    print(f"JSON    -> {json_out}  ({json_out.stat().st_size:,} bytes)")
+    import json
+    import datetime
+    from config.settings import GAME_VERSION
+    json_dir = REPORTS_DIR / "JSON"
+    json_dir.mkdir(parents=True, exist_ok=True)
+
+    # Load shop lookup for price data
+    shop_lookup_w = load_shop_lookup()
+
+    def _rnd2(v):
+        return round(v, 2) if v else 0.0
+
+    def _rnd1(v):
+        return round(v, 1) if v else 0.0
+
+    cat_map = {
+        "ship":       ("ship",        "Ship Weapons"),
+        "fps":        ("fps",         "FPS Weapons"),
+        "attachment": ("attachments", "Attachments"),
+    }
+
+    categories_out = []
+    for cat_key in ("ship", "fps", "attachment"):
+        cat_id, cat_name = cat_map[cat_key]
+        cat_items = [w for w in weapons if w["category"] == cat_key]
+        items_out = []
+        for w in cat_items:
+            cn = w.get("class_name", "").lower()
+            shop_entries = shop_lookup_w.get(cn, [])
+            shops_out = []
+            for se in shop_entries:
+                buy = se.get("buy_auec") or None
+                if buy:
+                    shops_out.append({
+                        "vendor":     se.get("shop", ""),
+                        "location":   se.get("location", ""),
+                        "price-auec": buy,
+                    })
+
+            rec = {
+                "name":          w.get("name", ""),
+                "class-name":    w.get("class_name", ""),
+                "manufacturer":  w.get("manufacturer", ""),
+                "size":          w.get("size", 0),
+                "subtype":       w.get("subtype", ""),
+                "display-type":  w.get("display_type", ""),
+                "inventory-scu": _rnd2(w.get("inventory_scu", 0)),
+            }
+            if cat_key in ("ship", "fps"):
+                ammo = w.get("ammo", {})
+                rec["stats"] = {
+                    "fire-rate-rpm":   w.get("fire_rate", 0),
+                    "ammo-speed-ms":   _rnd1(ammo.get("speed", 0)),
+                    "damage": {
+                        "physical":    _rnd2(ammo.get("dmg_physical", 0)),
+                        "energy":      _rnd2(ammo.get("dmg_energy", 0)),
+                        "distortion":  _rnd2(ammo.get("dmg_distortion", 0)),
+                        "thermal":     _rnd2(ammo.get("dmg_thermal", 0)),
+                        "biochemical": _rnd2(ammo.get("dmg_biochemical", 0)),
+                    },
+                    "total-damage":    _rnd2(w.get("total_damage", 0)),
+                    "ideal-range-m":   _rnd1(w.get("ideal_range", 0)),
+                    "max-range-m":     _rnd1(w.get("max_range", 0)),
+                    "mag-capacity":    w.get("mag_capacity", 0),
+                    "attachment-slots":w.get("attachment_slots", []),
+                }
+            rec["shops"] = shops_out
+            items_out.append(rec)
+
+        categories_out.append({
+            "category-id":   cat_id,
+            "category-name": cat_name,
+            "items":         items_out,
+        })
+
+    payload = {
+        "meta": {
+            "game_version": GAME_VERSION,
+            "generated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "count":        len(weapons),
+            "ship_weapons": n_ship,
+            "fps_weapons":  n_fps,
+            "attachments":  n_att,
+        },
+        "weapons": {
+            "type":       "weapons",
+            "version":    GAME_VERSION,
+            "categories": categories_out,
+        },
+    }
+    json_out_path = json_dir / "weapons.json"
+    json_out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"JSON    -> {json_out_path}  ({json_out_path.stat().st_size:,} bytes)")
 
     elapsed = time.time() - t0
     print(f"Done in {elapsed:.1f}s")

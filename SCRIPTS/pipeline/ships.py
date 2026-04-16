@@ -4,6 +4,9 @@ Parses ALL loadout entries per ship, resolves every linked entity,
 outputs a self-contained HTML review file.
 """
 
+import re
+import json
+import datetime
 import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -11,6 +14,67 @@ from xml.etree import ElementTree as ET
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from config.settings import OUTPUT_DIR, REPORTS_DIR, GAME_VERSION
 from pipeline.shop_lookup import load_shop_lookup, shop_html, SHOP_CSS
+
+
+# ── JSON / stat helpers ────────────────────────────────────────────────────────
+
+def _safe_int(v, default=None):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_float(v, default=None):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _pbv(s):
+    """Parse a formatted badge value string to float."""
+    if not s or not isinstance(s, str):
+        return None
+    s = s.strip()
+    if re.match(r'^-?[\d.]+M$', s):
+        try:
+            return float(s[:-1]) * 1_000_000
+        except ValueError:
+            return None
+    for unit in (" Mm/s", "Mm/s", " m/s", "m/s", "/min", "deg", "/s", "s", "m"):
+        if s.endswith(unit):
+            s = s[: -len(unit)].strip()
+            break
+    s = s.replace(",", "")
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _bv(stats, label):
+    """Look up label in stats list and return parsed float value."""
+    for item in (stats or []):
+        if isinstance(item, dict):
+            if item.get("label") == label:
+                return _pbv(item.get("value", ""))
+        elif isinstance(item, (list, tuple)) and len(item) >= 2:
+            if item[0] == label:
+                return _pbv(item[1])
+    return None
+
+
+def _bv_raw(stats, label):
+    """Like _bv but returns the raw string value."""
+    for item in (stats or []):
+        if isinstance(item, dict):
+            if item.get("label") == label:
+                return item.get("value")
+        elif isinstance(item, (list, tuple)) and len(item) >= 2:
+            if item[0] == label:
+                return item[1]
+    return None
 
 RECORDS_DIR = OUTPUT_DIR / "Data" / "Libs" / "foundry" / "records"
 SHIPS_DIR   = RECORDS_DIR / "entities" / "spaceships"
@@ -662,8 +726,9 @@ def parse_ship(xml_path, uuid_idx, cls_idx, mfr_idx, loc_idx=None):
     ship = {
         "file":       path.name,
         "class_name": root.tag.split(".", 1)[-1] if "." in root.tag else root.tag,
-        "hardpoints": [],   # guns + turrets + missiles (for weapons table)
-        "systems":    [],   # all other components keyed by category
+        "hardpoints": [],   # guns + turrets + missiles (for weapons table / HTML)
+        "systems":    [],   # all other components keyed by category (HTML)
+        "all_ports":  [],   # NEW: every loadout entry with parent tracking (for JSON schema)
     }
 
     # Insurance
@@ -711,83 +776,122 @@ def parse_ship(xml_path, uuid_idx, cls_idx, mfr_idx, loc_idx=None):
                             else ship["class_name"].replace("_"," "))
     ship["ifcs"] = {}
 
-    # ── ALL loadout entries ────────────────────────────────────────────────────
-    for entry in root.iter("SItemPortLoadoutEntryParams"):
-        port     = entry.get("itemPortName","")
-        cls_name = entry.get("entityClassName","")
-        cls_ref  = entry.get("entityClassReference","")
-        if not port:
-            continue
-        null_ref = cls_ref == "00000000-0000-0000-0000-000000000000"
-        if not cls_name and (not cls_ref or null_ref):
-            continue
+    # ── Recursive loadout walk with parent-port tracking ──────────────────────
+    # Replaces the old root.iter() flat loop.
+    # port_path = list of raw port names from root → this entry (for composite ID).
+    def _walk(node, parent_port, port_path):
+        for child in node:
+            if "SItemPortLoadoutEntryParams" in child.tag:
+                port     = child.get("itemPortName", "")
+                cls_name = child.get("entityClassName", "")
+                cls_ref  = child.get("entityClassReference", "")
+                null_ref = cls_ref == "00000000-0000-0000-0000-000000000000"
+                child_path = port_path + [port] if port else port_path
 
-        port_lc  = port.lower()
-        category = get_port_category(port_lc)
+                # Empty slot or no entity — recurse but don't record
+                if not port or (not cls_name and (not cls_ref or null_ref)):
+                    _walk(child, parent_port, child_path)
+                    continue
 
-        if category in ("relay", "thruster", "radar"):
-            continue
+                port_lc  = port.lower()
+                category = get_port_category(port_lc)
 
-        resolved_cls, resolved_path = resolve_entity(cls_name, cls_ref, uuid_idx, cls_idx)
+                # Skip relay/thruster/radar trees entirely
+                if category in ("relay", "thruster", "radar"):
+                    continue
+                # Skip UI sub-screens inside dashboard entries
+                if parent_port and "dashboard" in parent_port.lower():
+                    continue
 
-        # ── Cargo ──────────────────────────────────────────────────────────────
-        if category == "cargo":
-            if resolved_path:
-                ship["cargo_scu"] += parse_cargo_scu(resolved_path, uuid_idx)
-            continue
+                resolved_cls, resolved_path = resolve_entity(cls_name, cls_ref, uuid_idx, cls_idx)
 
-        # ── Flight controller → IFCS (also show in systems) ───────────────────
-        if "controller_flight" in port_lc:
-            if resolved_path:
-                ship["ifcs"] = parse_ifcs(resolved_path)
-            cstats = parse_component_stats(resolved_path, uuid_idx, loc_idx) if resolved_path else {}
-            ship["systems"].append({
-                "port": port, "category": "controller",
-                "class": resolved_cls or "—",
-                "display_name": cstats.get("display_name",""),
-                "type": "Flight Controller", "size": cstats.get("size",""), "grade": cstats.get("grade",""),
-                "stats": cstats.get("stats",[]),
-            })
-            continue
+                # ── Cargo ──────────────────────────────────────────────────────
+                if category == "cargo":
+                    if resolved_path:
+                        ship["cargo_scu"] += parse_cargo_scu(resolved_path, uuid_idx)
+                    _walk(child, port, child_path)
+                    continue
 
-        # ── Weapons (guns + turrets + missiles) ───────────────────────────────
-        if category in ("weapon", "turret", "missile"):
-            w_info  = parse_weapon(resolved_path, uuid_idx, cls_idx, loc_idx) if resolved_path else {}
-            ammo    = {}
-            if w_info.get("ammo_uuid"):
-                ammo = parse_ammo(w_info["ammo_uuid"], uuid_idx)
-            # For missiles: overlay with missile stats
-            if category == "missile":
+                # ── Flight controller → IFCS ────────────────────────────────────
+                if "controller_flight" in port_lc:
+                    if resolved_path:
+                        ship["ifcs"] = parse_ifcs(resolved_path)
+                    cstats = parse_component_stats(resolved_path, uuid_idx, loc_idx) if resolved_path else {}
+                    ship["all_ports"].append({
+                        "port": port, "parent_port": parent_port, "port_path": child_path,
+                        "class": resolved_cls or "", "category": "controller",
+                        "display_name": cstats.get("display_name",""),
+                        "type": "FlightController", "sub_type": cstats.get("sub_type",""),
+                        "size": cstats.get("size",""), "grade": cstats.get("grade",""),
+                        "stats": cstats.get("stats",[]), "weapon": None, "ammo": None,
+                    })
+                    ship["systems"].append({
+                        "port": port, "category": "controller",
+                        "class": resolved_cls or "—",
+                        "display_name": cstats.get("display_name",""),
+                        "type": "Flight Controller",
+                        "size": cstats.get("size",""), "grade": cstats.get("grade",""),
+                        "stats": cstats.get("stats",[]),
+                    })
+                    _walk(child, port, child_path)
+                    continue
+
+                # ── Weapons / turrets / missiles ────────────────────────────────
+                if category in ("weapon", "turret", "missile"):
+                    w_info = parse_weapon(resolved_path, uuid_idx, cls_idx, loc_idx) if resolved_path else {}
+                    ammo   = {}
+                    if w_info.get("ammo_uuid"):
+                        ammo = parse_ammo(w_info["ammo_uuid"], uuid_idx)
+                    if category == "missile":
+                        cs = parse_component_stats(resolved_path, uuid_idx, loc_idx) if resolved_path else {}
+                        w_info["missile_stats"] = cs.get("stats", [])
+                    if category == "turret":
+                        cs = parse_component_stats(resolved_path, uuid_idx, loc_idx) if resolved_path else {}
+                        w_info["turret_stats"] = cs.get("stats", [])
+                    ship["all_ports"].append({
+                        "port": port, "parent_port": parent_port, "port_path": child_path,
+                        "class": resolved_cls or "", "category": category,
+                        "display_name": w_info.get("display_name",""),
+                        "type": w_info.get("type",""), "sub_type": w_info.get("subtype",""),
+                        "size": w_info.get("size",""), "grade": w_info.get("grade",""),
+                        "stats": [], "weapon": w_info, "ammo": ammo,
+                    })
+                    ship["hardpoints"].append({
+                        "port": port, "category": category,
+                        "class": resolved_cls or "—",
+                        "weapon": w_info, "ammo": ammo,
+                    })
+                    _walk(child, port, child_path)
+                    continue
+
+                # ── Everything else → systems ────────────────────────────────────
                 cstats = parse_component_stats(resolved_path, uuid_idx, loc_idx) if resolved_path else {}
-                w_info["missile_stats"] = cstats.get("stats",[])
-            # Turret: also capture turret-level stats
-            if category == "turret":
-                cstats = parse_component_stats(resolved_path, uuid_idx, loc_idx) if resolved_path else {}
-                w_info["turret_stats"] = cstats.get("stats",[])
-            ship["hardpoints"].append({
-                "port":     port,
-                "category": category,
-                "class":    resolved_cls or "—",
-                "weapon":   w_info,
-                "ammo":     ammo,
-            })
-            continue
+                dname  = cstats.get("display_name","")
+                if not dname:
+                    _walk(child, port, child_path)
+                    continue
+                ship["all_ports"].append({
+                    "port": port, "parent_port": parent_port, "port_path": child_path,
+                    "class": resolved_cls or "", "category": category,
+                    "display_name": dname,
+                    "type": cstats.get("type",""), "sub_type": cstats.get("sub_type",""),
+                    "size": cstats.get("size",""), "grade": cstats.get("grade",""),
+                    "stats": cstats.get("stats",[]), "weapon": None, "ammo": None,
+                })
+                ship["systems"].append({
+                    "port": port, "category": category,
+                    "class": resolved_cls or "—",
+                    "display_name": dname,
+                    "type": cstats.get("type",""),
+                    "size": cstats.get("size",""), "grade": cstats.get("grade",""),
+                    "stats": cstats.get("stats",[]),
+                })
+                _walk(child, port, child_path)
+            else:
+                # Non-entry wrapper (loadout, entries, SItemPortLoadoutManual…)
+                _walk(child, parent_port, port_path)
 
-        # ── Everything else → systems ──────────────────────────────────────────
-        cstats = parse_component_stats(resolved_path, uuid_idx, loc_idx) if resolved_path else {}
-        dname = cstats.get("display_name","")
-        if not dname:  # skip unnamed/placeholder components
-            continue
-        ship["systems"].append({
-            "port":         port,
-            "category":     category,
-            "class":        resolved_cls or "—",
-            "display_name": dname,
-            "type":         cstats.get("type",""),
-            "size":         cstats.get("size",""),
-            "grade":        cstats.get("grade",""),
-            "stats":        cstats.get("stats",[]),
-        })
+    _walk(root, None, [])
 
     # ── Cargo fallback (SOC-loaded, e.g. Constellation) ───────────────────────
     if ship["cargo_scu"] == 0:
@@ -1111,6 +1215,367 @@ function applyFilters() {{
 </html>"""
 
 
+# ── JSON export ───────────────────────────────────────────────────────────────
+
+_CAREER_COMPOUND_FIXES = {
+    "Capitalship":         "Capital Ship",
+    "Heavygunship":        "Heavy Gunship",
+    "Luxurytouring":       "Luxury Touring",
+    "Heavyfighter":        "Heavy Fighter",
+    "Lightfighter":        "Light Fighter",
+    "Mediumfighter":       "Medium Fighter",
+    "Lightfreight":        "Light Freight",
+    "Mediumfreight":       "Medium Freight",
+    "Heavyfreight":        "Heavy Freight",
+    "Starterlightfreight": "Starter Light Freight",
+    "Heavyrefuelling":     "Heavy Refuelling",
+    "Lightsalvage":        "Light Salvage",
+    "Heavysalvage":        "Heavy Salvage",
+    "Mediumsalvage":       "Medium Salvage",
+    "Startersalvage":      "Starter Salvage",
+    "Mediummining":        "Medium Mining",
+    "Lightmining":         "Light Mining",
+    "Startermining":       "Starter Mining",
+    "Stealthfighter":      "Stealth Fighter",
+    "Stealthbomber":       "Stealth Bomber",
+    "Heavybomber":         "Heavy Bomber",
+    "Heavyfighterbomber":  "Heavy Fighter Bomber",
+    "Snubfighter":         "Snub Fighter",
+    "Starterpathfinder":   "Starter Pathfinder",
+    "Mediumdata":          "Medium Data",
+    "Lightscience":        "Light Science",
+    "Lightfreight Mediumfighter": "Light Freight / Medium Fighter",
+    "Mediumfreightgunshio": "Medium Freight Gunship",
+}
+
+
+def _clean_career(v):
+    """Strip raw loc key prefixes, clean joined words, title-case the result."""
+    if not v:
+        return ""
+    if v == "Procedural Text Null":
+        return ""
+    for pfx in ("@vehicle_focus_", "@vehicle_career_", "@vehicle_class_",
+                 "@vehicle_role_", "@vehicle_", "@item_ShipFocus_", "@item_shipfocus_"):
+        if v.startswith(pfx):
+            v = v[len(pfx):].replace("_", " ").strip().title()
+            return _CAREER_COMPOUND_FIXES.get(v, v)
+    if v.startswith("Item Shipfocus "):
+        v = v[len("Item Shipfocus "):].strip().title()
+        return _CAREER_COMPOUND_FIXES.get(v, v)
+    v = v.lstrip("@").replace("_", " ").strip().title()
+    return _CAREER_COMPOUND_FIXES.get(v, v)
+
+
+def _to_kebab(s):
+    """'hardpoint_class_2' -> 'hardpoint-class-2'"""
+    return s.lower().replace("_", "-")
+
+
+def _port_id(port_path):
+    """Deterministic port-id from full path list. Top-level: port name only.
+    Nested: '{parent}--{child}' composite to guarantee uniqueness across gimbal instances."""
+    if not port_path:
+        return ""
+    if len(port_path) == 1:
+        return _to_kebab(port_path[0])
+    return _to_kebab(port_path[-2]) + "--" + _to_kebab(port_path[-1])
+
+
+def _parent_port_id(port_path):
+    """Derive parent port-id. None for top-level items."""
+    if not port_path or len(port_path) <= 1:
+        return None
+    return _port_id(port_path[:-1])
+
+
+_SECTION = {
+    "weapon":      "weapons-turrets-missiles",
+    "turret":      "weapons-turrets-missiles",
+    "missile":     "weapons-turrets-missiles",
+    "shield":      "shields",
+    "power":       "power-plants",
+    "cooler":      "coolers",
+    "quantum":     "quantum-drive",
+    "fuel_q":      "quantum-drive",
+    "fuel_h":      "hydrogen-fuel",
+    "controller":  "controllers",
+    "radar":       "avionics",
+    "thruster":    "thrusters",
+    "lifesupport": "life-support",
+    "landing":     "landing",
+    "other":       "other",
+}
+
+
+def _item_section(port_cat, comp_type):
+    if comp_type in ("WeaponGun", "WeaponGun_Charged", "WeaponDefensive",
+                     "WeaponController", "MissileLauncher", "Missile", "Turret"):
+        return "weapons-turrets-missiles"
+    if comp_type == "Shield":       return "shields"
+    if comp_type == "PowerPlant":   return "power-plants"
+    if comp_type == "Cooler":       return "coolers"
+    if comp_type in ("QuantumDrive", "QuantumFuelTank"): return "quantum-drive"
+    if comp_type == "FuelTank":     return "hydrogen-fuel"
+    if "Controller" in comp_type:   return "controllers"
+    return _SECTION.get(port_cat, "other")
+
+
+def _item_category(port_cat, comp_type, sub_type):
+    if comp_type in ("WeaponGun", "WeaponGun_Charged"): return "weapon"
+    if comp_type == "WeaponDefensive":  return "countermeasure"
+    if comp_type == "Turret":           return "mount"
+    if comp_type == "MissileLauncher":  return "missile-rack"
+    if comp_type == "Missile":          return "missile"
+    if comp_type == "Shield":           return "shield"
+    if comp_type == "PowerPlant":       return "power-plant"
+    if comp_type == "QuantumDrive":     return "quantum-drive"
+    if comp_type == "QuantumFuelTank":  return "quantum-fuel-tank"
+    if comp_type == "FuelTank":         return "fuel-tank"
+    if comp_type == "Cooler":           return "cooler"
+    if comp_type == "FlightController": return "flight-controller"
+    if "Controller" in comp_type:       return "controller"
+    return port_cat.replace("_", "-")
+
+
+def _build_stats(comp_type, stats, weapon, ammo):
+    """Build type-specific stats dict from badge tuples and weapon/ammo dicts."""
+    if comp_type == "Shield":
+        hp    = _bv(stats, "HP")
+        regen = _bv(stats, "Regen/s")
+        ddown = _bv(stats, "Delay (down)")
+        ddmg  = _bv(stats, "Delay (dmg)")
+        decay = _bv(stats, "Decay")
+        r = {}
+        if hp    is not None: r["hp"]               = int(hp)
+        if regen is not None: r["regen-per-sec"]    = int(regen)
+        if ddown is not None: r["delay-down-sec"]   = round(ddown, 1)
+        if ddmg  is not None: r["delay-damage-sec"] = round(ddmg, 1)
+        if decay is not None: r["decay"]            = round(decay, 2)
+        return r or None
+
+    if comp_type == "QuantumDrive":
+        spd = _bv(stats, "Speed")
+        spl = _bv(stats, "Spool")
+        cd  = _bv(stats, "Cooldown")
+        fgm_raw = _bv_raw(stats, "Fuel/Gm")
+        r = {}
+        if spd is not None:     r["speed-mms"]    = round(spd, 1)
+        if spl is not None:     r["spool-sec"]    = round(spl, 1)
+        if cd  is not None:     r["cooldown-sec"] = round(cd, 1)
+        if fgm_raw is not None:
+            try:
+                r["fuel-per-gm"] = round(float(str(fgm_raw).replace(",", "")), 2)
+            except (ValueError, TypeError):
+                pass
+        return r or None
+
+    if comp_type == "FuelTank":
+        cap = _bv(stats, "Fuel")
+        return {"fuel": int(cap)} if cap is not None else None
+
+    if comp_type == "QuantumFuelTank":
+        cap = _bv(stats, "Q-Fuel")
+        return {"q-fuel": int(cap)} if cap is not None else None
+
+    if comp_type in ("WeaponGun", "WeaponGun_Charged"):
+        fr  = _bv(stats, "Fire Rate")
+        am  = _bv(stats, "Ammo")
+        spd = _bv(stats, "Spd")
+        dmg = _bv(stats, "Dmg/shot")
+        ir  = _bv(stats, "Ideal")
+        mr  = _bv(stats, "Max")
+        r = {}
+        if fr  is not None: r["fire-rate-per-min"]    = int(fr)
+        if am  is not None: r["ammo"]                 = int(am)
+        if spd is not None: r["projectile-speed-mps"] = int(spd)
+        if dmg is not None: r["damage-per-shot"]      = round(dmg, 1)
+        if ir  is not None: r["ideal-range-m"]        = int(ir)
+        if mr  is not None: r["max-range-m"]          = int(mr)
+        return r or None
+
+    if comp_type == "WeaponDefensive":
+        fr  = _bv(stats, "Fire Rate")
+        am  = _bv(stats, "Ammo")
+        spd = _bv(stats, "Spd")
+        r = {}
+        if fr  is not None: r["fire-rate-per-min"]    = int(fr)
+        if am  is not None: r["ammo"]                 = int(am)
+        if spd is not None: r["projectile-speed-mps"] = int(spd)
+        return r or None
+
+    if comp_type == "Missile":
+        ms   = (weapon or {}).get("missile_stats", [])
+        spd  = _bv(ms, "Speed")
+        rng  = _bv(ms, "Range")
+        lock = _bv(ms, "Lock")
+        dmg  = _bv(ms, "Damage")
+        fov  = _bv(ms, "FOV")
+        life = _bv(ms, "Life")
+        trk  = _bv_raw(ms, "Track")
+        r = {}
+        if spd  is not None: r["speed-mps"]     = int(spd)
+        if trk  is not None: r["tracking"]      = trk
+        if lock is not None: r["lock-time-sec"] = round(lock, 1)
+        if rng  is not None: r["range-m"]       = int(rng)
+        if fov  is not None: r["fov-deg"]       = int(fov)
+        if life is not None: r["lifetime-sec"]  = int(life)
+        if dmg  is not None: r["damage"]        = int(dmg)
+        return r or None
+
+    if comp_type == "PowerPlant":
+        pw = _bv(stats, "Power Out")
+        r = {}
+        if pw is not None: r["power-output"] = round(pw, 1)
+        return r or None
+
+    if comp_type == "Cooler":
+        cr = _bv(stats, "Cooling/s")
+        r = {}
+        if cr is not None: r["cooling-per-sec"] = round(cr)
+        return r or None
+
+    return None
+
+
+_SKIP_PORT_PREFIXES = (
+    "hardpoint_controller_",
+    "hardpoint_seat_",
+    "hardpoint_dashboard_",
+    "hardpoint_self_destruct_",
+    "hardpoint_door_",
+)
+
+
+def ships_to_records(ships, shop_lookup=None):
+    """
+    Transform parse_ship() dicts into the port-graph JSON schema.
+
+    Schema: id, name, manufacturer, variant, stats{}, ports[], shops[]
+    ports[] is a flat adjacency list — parent-port-id links children to parents.
+    installed-item.component-ref (kebab class_name) is the cross-table join key.
+    """
+    records = []
+    for s in ships:
+        if not s:
+            continue
+
+        cn   = s.get("class_name", "")
+        name = s.get("display_name", "")
+        ship_id = _to_kebab(cn)
+        variant = s.get("modification") or None
+
+        ifcs = s.get("ifcs", {})
+        flight = {
+            "scm-speed-mps":  _safe_int(ifcs.get("scm_speed")),
+            "ab-forward-mps": _safe_int(ifcs.get("boost_fwd")),
+            "ab-reverse-mps": _safe_int(ifcs.get("boost_bwd")),
+            "max-speed-mps":  _safe_int(ifcs.get("max_speed")),
+            "ab-capacitor":   _safe_float(ifcs.get("ab_capacitor")),
+            "ab-regen":       _safe_float(ifcs.get("ab_regen")),
+        }
+
+        ports_out = []
+        for e in s.get("all_ports", []):
+            port_raw = e.get("port", "").lower()
+            if any(port_raw.startswith(pfx) for pfx in _SKIP_PORT_PREFIXES):
+                continue
+
+            pp        = e.get("port_path", [e.get("port", "")])
+            comp_type = e.get("type", "")
+            port_cat  = e.get("category", "other")
+            sub_type  = e.get("sub_type", "")
+            cls       = e.get("class", "")
+            dname     = e.get("display_name", "") or ""
+            size_raw  = e.get("size", "")
+            grade_raw = e.get("grade", "")
+            stats     = e.get("stats", [])
+            weapon    = e.get("weapon")
+            ammo      = e.get("ammo")
+
+            try:
+                size_v = int(size_raw)
+            except (TypeError, ValueError):
+                size_v = size_raw or None
+            try:
+                grade_v = int(grade_raw)
+            except (TypeError, ValueError):
+                grade_v = grade_raw or None
+
+            comp_ref   = _to_kebab(cls) if cls else None
+            item_stats = _build_stats(comp_type, stats, weapon, ammo)
+            # Fall back to class name when display_name is missing
+            # (ship-specific baked-in components often lack localization entries)
+            display = dname or cls or ""
+
+            ports_out.append({
+                "port-id":        _port_id(pp),
+                "parent-port-id": _parent_port_id(pp),
+                "section":        _item_section(port_cat, comp_type),
+                "installed-item": {
+                    "name":          display,
+                    "code":          cls,
+                    "type":          comp_type,
+                    "size":          size_v,
+                    "grade":         grade_v,
+                    "category":      _item_category(port_cat, comp_type, sub_type),
+                    "component-ref": comp_ref,
+                    "stats":         item_stats,
+                },
+            })
+
+        # Null out any parent-port-id that has no matching port-id in this ship.
+        # Happens when a parent port has no installed item (empty gimbal slot)
+        # so it was never added to all_ports, but its children still reference it.
+        valid_port_ids = {p["port-id"] for p in ports_out}
+        for p in ports_out:
+            if p["parent-port-id"] and p["parent-port-id"] not in valid_port_ids:
+                p["parent-port-id"] = None
+
+        shops_out = []
+        if shop_lookup:
+            seen = set()
+            for r in shop_lookup.get(cn.lower(), []):
+                price  = r.get("buy_auec", 0) or 0
+                if price <= 0:
+                    continue
+                loc    = r.get("location", "")
+                vendor = r.get("shop", "")
+                key    = (loc, vendor, price)
+                if key not in seen:
+                    seen.add(key)
+                    shops_out.append({
+                        "vendor":     vendor,
+                        "location":   loc,
+                        "price-auec": price,
+                    })
+
+        records.append({
+            "id":           ship_id,
+            "name":         name,
+            "manufacturer": s.get("mfr_name", ""),
+            "variant":      variant,
+            "stats": {
+                "crew":                   _safe_int(s.get("crew")),
+                "weapon-port-count":      len(s.get("hardpoints", [])),
+                "system-component-count": len(s.get("systems", [])),
+                "hull-hp":                _safe_int(s.get("hull_hp")),
+                "cargo-scu":              s.get("cargo_scu") or 0,
+                "career":                 _clean_career(s.get("career", "")),
+                "role":                   _clean_career(s.get("role", "")),
+                "vehicle-def":            s.get("vehicle_def", "") or None,
+                "insurance": {
+                    "claim-time-min":     round(s.get("ins_wait") or 0, 1),
+                    "expedite-cost-auec": s.get("ins_fee") or 0,
+                },
+                "flight": flight,
+            },
+            "ports": ports_out,
+            "shops": shops_out,
+        })
+    return records
+
+
 def run():
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     uuid_idx  = build_uuid_index()
@@ -1139,9 +1604,19 @@ def run():
     print(f"\nDone. {good}/{len(ship_paths)} ships.")
     print(f"Report -> {out}")
 
-    from pipeline.export_json import ships_to_records, write_json
-    json_records = ships_to_records(ships)
-    json_out = write_json(json_records, "ships.json")
+    json_records = ships_to_records(ships, shop_lookup=_shop_lookup)
+    json_dir = REPORTS_DIR / "JSON"
+    json_dir.mkdir(parents=True, exist_ok=True)
+    json_out = json_dir / "ships.json"
+    payload = {
+        "meta": {
+            "game_version": GAME_VERSION,
+            "generated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "count":        len(json_records),
+        },
+        "ships": json_records,
+    }
+    json_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"JSON   -> {json_out}  ({json_out.stat().st_size:,} bytes)")
     sys.stdout.flush()
 

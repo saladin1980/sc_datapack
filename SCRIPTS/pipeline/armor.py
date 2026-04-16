@@ -687,10 +687,103 @@ def run():
     print(f"\nWrote {out_path}")
     print(f"  File size: {out_path.stat().st_size / 1024:.0f} KB")
 
-    from pipeline.export_json import armor_to_records, write_json
-    json_records = armor_to_records(items)
-    json_out = write_json(json_records, "armor.json")
-    print(f"JSON     -> {json_out}  ({json_out.stat().st_size:,} bytes)")
+    import json
+    import datetime
+    from config.settings import GAME_VERSION
+    json_dir = REPORTS_DIR / "JSON"
+    json_dir.mkdir(parents=True, exist_ok=True)
+
+    # Build slot-grouped structure
+    SLOT_ID_MAP = {
+        "Helmet":    "helmet",
+        "Torso":     "torso",
+        "Arms":      "arms",
+        "Legs":      "legs",
+        "Undersuit": "undersuit",
+        "Backpack":  "backpack",
+    }
+
+    slots_data = []
+    for slot_name in [s for s in SLOT_ORDER if s != "Other"]:
+        slot_items_raw = [i for i in items if i and i.get("slot") == slot_name]
+        slot_items_out = []
+        for item in slot_items_raw:
+            cn = item.get("file", "").lower()
+            shop_entries = _shop_lookup.get(cn, []) if _shop_lookup else []
+            shops_out = []
+            for se in shop_entries:
+                buy = se.get("buy_auec") or None
+                if buy:
+                    shops_out.append({
+                        "vendor":     se.get("shop", ""),
+                        "location":   se.get("location", ""),
+                        "price-auec": buy,
+                    })
+
+            dmg = item.get("dmg", {})
+            sigs_out = []
+            for s in item.get("sigs", []):
+                sigs_out.append({
+                    "type":             s.get("type", ""),
+                    "emission":         s.get("emission", 0.0),
+                    "reduce-weighted":  s.get("reduc_w", 0.0),
+                    "reduce-absolute":  s.get("reduc_a", 0.0),
+                })
+
+            tier_val = item.get("tier", "") or None
+
+            slot_items_out.append({
+                "class-name":    item.get("file", ""),
+                "name":          item.get("name", "") or item.get("file", ""),
+                "manufacturer":  item.get("mfr", ""),
+                "tier":          tier_val,
+                "slot":          slot_name,
+                "micro-scu":     item.get("micro_scu", 0),
+                "container-scu": item.get("container_scu", 0),
+                "stats": {
+                    "damage-resistance": {
+                        "physical":    dmg.get("Physical", 0.0),
+                        "energy":      dmg.get("Energy", 0.0),
+                        "distortion":  dmg.get("Distortion", 0.0),
+                        "thermal":     dmg.get("Thermal", 0.0),
+                        "biochemical": dmg.get("Biochemical", 0.0),
+                        "stun":        dmg.get("Stun", 0.0),
+                        "force":       dmg.get("Force", 0.0),
+                    },
+                    "temperature": {
+                        "min-c": item.get("temp_min"),
+                        "max-c": item.get("temp_max"),
+                    },
+                    "radiation": {
+                        "capacity":        item.get("rad_cap"),
+                        "dissipation-rate":item.get("rad_rate"),
+                    },
+                    "signatures": sigs_out,
+                },
+                "shops": shops_out,
+            })
+
+        slots_data.append({
+            "slot-id":   SLOT_ID_MAP.get(slot_name, slot_name.lower()),
+            "slot-name": slot_name,
+            "items":     slot_items_out,
+        })
+
+    payload = {
+        "meta": {
+            "game_version": GAME_VERSION,
+            "generated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "count":        len(items),
+        },
+        "armor": {
+            "type":    "armor",
+            "version": GAME_VERSION,
+            "slots":   slots_data,
+        },
+    }
+    json_out_path = json_dir / "armor.json"
+    json_out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"JSON     -> {json_out_path}  ({json_out_path.stat().st_size:,} bytes)")
     sys.stdout.flush()
 
 

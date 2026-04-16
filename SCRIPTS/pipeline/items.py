@@ -467,10 +467,85 @@ def run():
     out.write_text(html, encoding="utf-8")
     print(f"  Written: {out.name} ({len(html):,} bytes)")
 
-    from pipeline.export_json import items_to_records, write_json
-    json_records = items_to_records(valid)
-    json_out = write_json(json_records, "items.json")
-    print(f"  JSON   : {json_out.name} ({json_out.stat().st_size:,} bytes)")
+    import json
+    import datetime
+    from config.settings import GAME_VERSION
+    json_dir = REPORTS_DIR / "JSON"
+    json_dir.mkdir(parents=True, exist_ok=True)
+
+    # Category mapping: display_cat -> (category-id, category-name)
+    CAT_ID_MAP = {
+        "Food & Drink":   ("food-drink",   "Food & Drink"),
+        "Medical / Stim": ("medical-stim", "Medical / Stim"),
+        "Melee":          ("melee",        "Melee"),
+        "Melee / Throwable": ("melee",     "Melee"),
+        "Throwable":      ("throwable",    "Throwable"),
+        "Deployable":     ("deployable",   "Deployable"),
+        "Tool / Gadget":  ("tool-gadget",  "Tool / Gadget"),
+        "Hacking Tool":   ("hacking-tool", "Hacking Tool"),
+        "Misc":           ("misc",         "Misc"),
+        "Other":          ("misc",         "Misc"),
+    }
+
+    CAT_ORDER = [
+        ("food-drink",   "Food & Drink"),
+        ("medical-stim", "Medical / Stim"),
+        ("melee",        "Melee"),
+        ("throwable",    "Throwable"),
+        ("deployable",   "Deployable"),
+        ("tool-gadget",  "Tool / Gadget"),
+        ("hacking-tool", "Hacking Tool"),
+        ("misc",         "Misc"),
+    ]
+
+    cat_buckets = {cid: [] for cid, _ in CAT_ORDER}
+    for v in valid:
+        dcat = v.get("display_cat", "")
+        cid, _ = CAT_ID_MAP.get(dcat, ("misc", "Misc"))
+        size_val = v.get("size", "")
+        grade_val = v.get("grade", "")
+        try:
+            size_int = int(size_val) if size_val not in ("", None) else None
+        except (ValueError, TypeError):
+            size_int = None
+        try:
+            grade_int = int(grade_val) if grade_val not in ("", None) else None
+        except (ValueError, TypeError):
+            grade_int = None
+        cat_buckets[cid].append({
+            "class-name":   v.get("file", ""),
+            "name":         v.get("name", ""),
+            "manufacturer": v.get("mfr_code", "") or v.get("mfr", ""),
+            "subtype":      v.get("subtype", ""),
+            "size":         size_int,
+            "grade":        grade_int,
+            "micro-scu":    v.get("micro_scu", 0),
+        })
+
+    categories_out = []
+    for cid, cname in CAT_ORDER:
+        if cat_buckets.get(cid):  # only include non-empty categories
+            categories_out.append({
+                "category-id":   cid,
+                "category-name": cname,
+                "items":         cat_buckets[cid],
+            })
+
+    payload = {
+        "meta": {
+            "game_version": GAME_VERSION,
+            "generated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "count":        len(valid),
+        },
+        "items": {
+            "type":       "items",
+            "version":    GAME_VERSION,
+            "categories": categories_out,
+        },
+    }
+    json_out_path = json_dir / "items.json"
+    json_out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"  JSON   : {json_out_path.name} ({json_out_path.stat().st_size:,} bytes)")
     sys.stdout.flush()
 
 

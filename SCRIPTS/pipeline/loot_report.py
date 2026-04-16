@@ -305,27 +305,56 @@ for group, tables in sorted(tables_by_location.items()):
 # ---------------------------------------------------------------------------
 # JSON export
 # ---------------------------------------------------------------------------
-from pipeline.export_json import write_json
+import json
+import datetime
+import re as _re
 
-json_records = []
+json_dir = REPORTS_DIR / "JSON"
+json_dir.mkdir(parents=True, exist_ok=True)
+
+def _cat_id(group_name):
+    """Convert location group name to hyphen-case category-id."""
+    s = group_name.lower()
+    s = _re.sub(r'[^a-z0-9]+', '-', s).strip('-')
+    return s
+
+categories_out = []
 for group, tables in sorted(tables_by_location.items()):
-    for t in tables:
-        resolved_archs = []
+    tables_out = []
+    for t in sorted(tables, key=lambda x: x["file"]):
+        archs_out = []
         for arch_ref in t.get("archetypes", []):
             arch = archetypes.get(arch_ref["id"], {})
-            resolved_archs.append({
-                "name":       arch.get("name", arch_ref["id"][:8]),
-                "weight":     arch_ref["weight"],
-                "max_results":arch_ref["max"],
+            archs_out.append({
+                "name":        arch.get("name", arch_ref["id"][:8]),
+                "weight":      arch_ref["weight"],
+                "max-results": arch_ref["max"],
             })
-        json_records.append({
+        rarity_val = t.get("rarity", "") or None
+        tables_out.append({
             "name":       t["name"],
-            "category":   group,
-            "rarity":     t.get("rarity", ""),
-            "archetypes": resolved_archs,
+            "rarity":     rarity_val,
+            "archetypes": archs_out,
         })
+    categories_out.append({
+        "category-id":   _cat_id(group),
+        "category-name": group,
+        "loot-tables":   tables_out,
+    })
 
-json_out = write_json(json_records, "loot_tables.json", extra_meta={
-    "archetype_count": len(archetypes),
-})
+payload = {
+    "meta": {
+        "game_version":   GAME_VERSION,
+        "generated_at":   datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "count":          total_tables,
+        "archetype_count":len(archetypes),
+    },
+    "loot": {
+        "type":       "loot",
+        "version":    GAME_VERSION,
+        "categories": categories_out,
+    },
+}
+json_out = json_dir / "loot_tables.json"
+json_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 print(f"JSON   -> {json_out}  ({json_out.stat().st_size:,} bytes)")

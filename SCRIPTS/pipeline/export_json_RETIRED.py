@@ -28,6 +28,7 @@ Schema envelope (all files):
   }
 """
 import json
+import re
 import datetime
 import sys
 from pathlib import Path
@@ -40,7 +41,7 @@ JSON_DIR = REPORTS_DIR / "JSON"
 
 # ── Core writer ───────────────────────────────────────────────────────────────
 
-def write_json(records, filename, extra_meta=None):
+def write_json(records, filename, extra_meta=None, data_key="data"):
     """
     Serialize records list to JSON_DIR/filename.
     Returns the output Path.
@@ -48,6 +49,7 @@ def write_json(records, filename, extra_meta=None):
     records     : list of dicts (already cleaned for JSON — no HTML markup)
     filename    : e.g. "ships.json"
     extra_meta  : optional dict merged into meta block (e.g. {"ship_count": 276})
+    data_key    : key for the records array in the payload (default "data"; ships uses "ships")
     """
     JSON_DIR.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -57,7 +59,7 @@ def write_json(records, filename, extra_meta=None):
             "count": len(records),
             **(extra_meta or {}),
         },
-        "data": records,
+        data_key: records,
     }
     out = JSON_DIR / filename
     out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -85,74 +87,6 @@ def _safe_int(v, default=None):
         return default
 
 
-_CAREER_COMPOUND_FIXES = {
-    # Joined words from DataCore that need a space inserted
-    "Capitalship":         "Capital Ship",
-    "Heavygunship":        "Heavy Gunship",
-    "Luxurytouring":       "Luxury Touring",
-    "Heavyfighter":        "Heavy Fighter",
-    "Lightfighter":        "Light Fighter",
-    "Mediumfighter":       "Medium Fighter",
-    "Lightfreight":        "Light Freight",
-    "Mediumfreight":       "Medium Freight",
-    "Heavyfreight":        "Heavy Freight",
-    "Starterlightfreight": "Starter Light Freight",
-    "Heavyrefuelling":     "Heavy Refuelling",
-    "Lightsalvage":        "Light Salvage",
-    "Heavysalvage":        "Heavy Salvage",
-    "Mediumsalvage":       "Medium Salvage",
-    "Startersalvage":      "Starter Salvage",
-    "Mediummining":        "Medium Mining",
-    "Lightmining":         "Light Mining",
-    "Startermining":       "Starter Mining",
-    "Stealthfighter":      "Stealth Fighter",
-    "Stealthbomber":       "Stealth Bomber",
-    "Heavybomber":         "Heavy Bomber",
-    "Heavyfighterbomber":  "Heavy Fighter Bomber",
-    "Snubfighter":         "Snub Fighter",
-    "Starterpathfinder":   "Starter Pathfinder",
-    "Mediumdata":          "Medium Data",
-    "Lightscience":        "Light Science",
-    # Dual-role compound values
-    "Lightfreight Mediumfighter": "Light Freight / Medium Fighter",
-    # Game data typo (RSI Constellation Andromeda)
-    "Mediumfreightgunshio": "Medium Freight Gunship",
-}
-
-
-def _clean_career(v):
-    """Strip raw loc key prefixes, clean joined words, and title-case the result."""
-    if not v:
-        return ""
-    # Unresolved procedural placeholder — not a real career value
-    if v == "Procedural Text Null":
-        return ""
-    # Strip @vehicle_* and @item_ShipFocus_* loc key prefixes
-    for pfx in ("@vehicle_focus_", "@vehicle_career_", "@vehicle_class_",
-                 "@vehicle_role_", "@vehicle_", "@item_ShipFocus_", "@item_shipfocus_"):
-        if v.startswith(pfx):
-            v = v[len(pfx):].replace("_", " ").strip().title()
-            return _CAREER_COMPOUND_FIXES.get(v, v)
-    # Strip "Item Shipfocus " prefix (pre-resolved fallback)
-    if v.startswith("Item Shipfocus "):
-        v = v[len("Item Shipfocus "):].strip().title()
-        return _CAREER_COMPOUND_FIXES.get(v, v)
-    # Plain-text resolved string (groundvehicles style) — still may have compound words
-    v = v.lstrip("@").replace("_", " ").strip().title()
-    return _CAREER_COMPOUND_FIXES.get(v, v)
-
-
-# Canonical manufacturer codes derived from class_name prefix.
-# DataCore Code field is truncated (AEGS->AEG, MISC->MIS, KRIG->KRI) and
-# Mirai (MRAI) collides with MISC (both Code='MIS'). Class prefix is authoritative.
-_CLASS_TO_MFR_CODE = {
-    "AEGS": "AEGS", "ANVL": "ANVL", "ARGO": "ARGO", "BANU": "BANU",
-    "CNOU": "CNOU", "CRUS": "CRUS", "DRAK": "DRAK", "ESPR": "ESPR",
-    "GRIN": "GRIN", "KRIG": "KRIG", "MISC": "MISC", "MRAI": "MRAI",
-    "ORIG": "ORIG", "RSI":  "RSI",  "TMBL": "TMBL", "XIAN": "XIAN",
-    "XNAA": "XNAA",
-}
-
 # Normalize truncated DataCore component manufacturer codes → canonical 4-letter codes.
 # DataCore Code field is truncated for many manufacturers (AEGS→AEG, BEHR→BEH, etc.).
 # This ensures components.manufacturer_code aligns with ships.manufacturer_code for Postgres joins.
@@ -168,81 +102,60 @@ _COMP_MFR_CODE_NORM = {
 }
 
 
-def ships_to_records(ships):
+# ── Badge parsing helpers ──────────────────────────────────────────────────────
+
+def _pbv(s):
     """
-    Transform parse_ship() dicts into clean JSON records.
-
-    ship fields used:
-      class_name, display_name, mfr_name, mfr_code,
-      career, role, crew (str), hull_hp (str), cargo_scu (float),
-      ins_wait (float, minutes), ins_fee (int, aUEC),
-      size_x/y/z (str, metres),
-      hardpoints: [{port, category, class, weapon:{display_name,type,size,grade}}]
-      systems:    [{port, category, class, display_name, type, size, grade}]
+    Parse a formatted badge value string to float.
+    Handles: "1,200m/s"  "1,029 m/s"  "63.3"  "165 Mm/s"  "4.5M"
+             "3660"  "0.3s"  "10,000m"  "4.0s"  "30m"  "1,440"
+    Returns None if non-numeric (e.g. "Inf").
     """
-    records = []
-    for s in ships:
-        if not s:
-            continue
+    if not s or not isinstance(s, str):
+        return None
+    s = s.strip()
+    if re.match(r'^-?[\d.]+M$', s):
+        try:
+            return float(s[:-1]) * 1_000_000
+        except ValueError:
+            return None
+    for unit in (" Mm/s", "Mm/s", " m/s", "m/s", "/min", "deg", "/s", "s", "m"):
+        if s.endswith(unit):
+            s = s[: -len(unit)].strip()
+            break
+    s = s.replace(",", "")
+    try:
+        return float(s)
+    except ValueError:
+        return None
 
-        cn   = s.get("class_name", "")
-        name = s.get("display_name", "")
 
-        # Derive canonical mfr_code from class_name prefix (DataCore Code field
-        # is truncated and Mirai/MISC collide on 'MIS').
-        prefix   = cn.split("_")[0]
-        mfr_code = _CLASS_TO_MFR_CODE.get(prefix, s.get("mfr_code", ""))
+def _bv(stats, label):
+    """Look up label in stats list [(label,value),...] or [{"label":..},...] and return _pbv()."""
+    for item in (stats or []):
+        if isinstance(item, dict):
+            if item.get("label") == label:
+                return _pbv(item.get("value", ""))
+        elif isinstance(item, (list, tuple)) and len(item) >= 2:
+            if item[0] == label:
+                return _pbv(item[1])
+    return None
 
-        # canonical_name strips the manufacturer code prefix from the display name
-        # (e.g. "AEGS Gladius" -> "Gladius") — used as UEX join key.
-        parts          = name.split(" ", 1)
-        canonical_name = parts[1] if len(parts) > 1 else name
 
-        hardpoints = []
-        for h in s.get("hardpoints", []):
-            w = h.get("weapon", {})
-            hardpoints.append({
-                "port":         h.get("port", ""),
-                "category":     h.get("category", ""),
-                "class":        h.get("class", ""),
-                "display_name": w.get("display_name", ""),
-                "type":         w.get("type", ""),
-                "size":         w.get("size", ""),
-                "grade":        w.get("grade", ""),
-            })
+def _bv_raw(stats, label):
+    """Like _bv but returns the raw string value (not parsed to float)."""
+    for item in (stats or []):
+        if isinstance(item, dict):
+            if item.get("label") == label:
+                return item.get("value")
+        elif isinstance(item, (list, tuple)) and len(item) >= 2:
+            if item[0] == label:
+                return item[1]
+    return None
 
-        systems = []
-        for c in s.get("systems", []):
-            systems.append({
-                "port":         c.get("port", ""),
-                "category":     c.get("category", ""),
-                "class":        c.get("class", ""),
-                "display_name": c.get("display_name", ""),
-                "type":         c.get("type", ""),
-                "size":         c.get("size", ""),
-                "grade":        c.get("grade", ""),
-            })
 
-        records.append({
-            "class_name":        cn,
-            "name":              name,
-            "manufacturer":      s.get("mfr_name", ""),
-            "manufacturer_code": mfr_code,
-            "career":            _clean_career(s.get("career", "")),
-            "role":              _clean_career(s.get("role", "")),
-            "crew":              _safe_int(s.get("crew")),
-            "hull_hp":           _safe_float(s.get("hull_hp")),
-            "cargo_scu":         s.get("cargo_scu") or 0,
-            "ins_wait_min":      round(s.get("ins_wait") or 0, 2),
-            "ins_fee_auec":      s.get("ins_fee") or 0,
-            # maxBoundingBoxSize: x=width, y=length, z=height (same as groundvehicles)
-            "width_m":           _safe_float(s.get("size_x")),
-            "length_m":          _safe_float(s.get("size_y")),
-            "height_m":          _safe_float(s.get("size_z")),
-            "hardpoints":        hardpoints,
-            "systems":           systems,
-        })
-    return records
+# ── Per-type record transformers ─────────────────────────────────────────────
+# Ships: logic lives in ships.py (ships_to_records)
 
 
 def components_to_records(components):

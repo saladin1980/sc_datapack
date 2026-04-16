@@ -530,9 +530,60 @@ def run():
     sz   = len(html)
     print(f"  Written: {out.name} ({sz:,} bytes)")
 
-    from pipeline.export_json import vehicles_to_records, write_json
-    json_records = vehicles_to_records(vehicles)
-    json_out = write_json(json_records, "ground_vehicles.json")
+    import json
+    import datetime
+    import re as _re
+    from config.settings import GAME_VERSION
+    json_dir = REPORTS_DIR / "JSON"
+    json_dir.mkdir(parents=True, exist_ok=True)
+
+    def _vid(name):
+        slug = _re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+        return slug
+
+    vehicle_list = []
+    for v in vehicles:
+        if not v:
+            continue
+        name = v.get("name", "") or v.get("file", "")
+        vehicle_list.append({
+            "id":                _vid(name),
+            "name":              name,
+            "manufacturer":      v.get("mfr", ""),
+            "manufacturer-code": v.get("mfr_code", ""),
+            "career":            v.get("career", ""),
+            "role":              v.get("role", ""),
+            "stats": {
+                "crew":             v.get("crew", 0),
+                "hull-hp":          v.get("hull_hp", 0),
+                "drive":            v.get("movement", ""),
+                "weapon-port-count":v.get("weapons", 0),
+                "dimensions-m": {
+                    "width":  v.get("bbox_x") or None,
+                    "length": v.get("bbox_y") or None,
+                    "height": v.get("bbox_z") or None,
+                },
+                "insurance": {
+                    "wait-min":           round(v.get("ins_wait", 0) or 0, 2),
+                    "expedite-cost-auec": v.get("ins_fee", 0),
+                },
+            },
+        })
+
+    payload = {
+        "meta": {
+            "game_version": GAME_VERSION,
+            "generated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "count":        len(vehicle_list),
+        },
+        "vehicles": {
+            "type":    "ground",
+            "version": GAME_VERSION,
+            "list":    vehicle_list,
+        },
+    }
+    json_out = json_dir / "ground_vehicles.json"
+    json_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"  JSON   : {json_out.name} ({json_out.stat().st_size:,} bytes)")
     sys.stdout.flush()
 

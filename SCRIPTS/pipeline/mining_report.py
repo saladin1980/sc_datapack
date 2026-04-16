@@ -402,34 +402,47 @@ print(f"  Locations: {len(planet_mineables)} bodies")
 # ---------------------------------------------------------------------------
 json_elements = []
 for el in sorted(elements.values(), key=lambda x: (x["kind"], x["name"])):
+    loc_str = location_guide.get(el["name"].lower(), "")
+    loc_list = [s.strip() for s in loc_str.split(",") if s.strip()] if loc_str else []
     json_elements.append({
-        "name":        el["name"],
-        "kind":        el["kind"],
-        "resistance":  el["resistance"],
-        "instability": el["instability"],
-        "explosion":   el["explosion"],
-        "optimal_mid": el["optimal_mid"],
-        "optimal_thin":el["optimal_thin"],
-        "rarity":      asteroid_rarity.get(el["name"], "Unknown"),
-        "location":    location_guide.get(el["name"].lower(), ""),
+        "name":          el["name"],
+        "mining-type":   el["kind"].lower(),
+        "rarity":        asteroid_rarity.get(el["name"], "Unknown"),
+        "resistance":    el["resistance"],
+        "instability":   el["instability"],
+        "explosion":     el["explosion"],
+        "optimal-window": {
+            "mid":  el["optimal_mid"],
+            "thin": el["optimal_thin"],
+        },
+        "locations":     loc_list,
     })
 
 json_compositions = []
 for rock_type, comps in rock_compositions.items():
     for c in sorted(comps, key=lambda x: x["name"]):
+        parts_out = []
+        for p in c["parts"]:
+            parts_out.append({
+                "element":     p["element"],
+                "min-pct":     p["min_pct"],
+                "max-pct":     p["max_pct"],
+                "probability": p["probability"],
+                "quality":     p["quality"],
+            })
         json_compositions.append({
-            "name":           c["name"],
-            "rock_type":      c["rock_type"],
-            "min_distinct":   c["min_dist"],
-            "parts":          c["parts"],
+            "name":         c["name"],
+            "rock-type":    c["rock_type"],
+            "min-distinct": c["min_dist"],
+            "parts":        parts_out,
         })
 
 json_locations = []
 for body, data in sorted(planet_mineables.items()):
     json_locations.append({
-        "body": body,
-        "ship_mineables": data.get("ship", []),
-        "hand_mineables": data.get("hand", []),
+        "body":            body,
+        "ship-mineables":  data.get("ship", []),
+        "hand-mineables":  data.get("hand", []),
     })
 
 total_comps = sum(len(v) for v in rock_compositions.values())
@@ -443,7 +456,7 @@ json_payload = {
     },
     "elements":        json_elements,
     "compositions":    json_compositions,
-    "planet_mineables":json_locations,
+    "planet-mineables":json_locations,
 }
 
 json_dir = REPORTS_DIR / "JSON"

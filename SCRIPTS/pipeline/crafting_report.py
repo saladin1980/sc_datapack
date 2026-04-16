@@ -644,28 +644,101 @@ for major, mfr_map in sorted(tree.items()):
 # ---------------------------------------------------------------------------
 # JSON export
 # ---------------------------------------------------------------------------
-from pipeline.export_json import write_json
+import json
+import datetime
+import re as _re
 
-json_records = []
+json_dir = REPORTS_DIR / "JSON"
+json_dir.mkdir(parents=True, exist_ok=True)
+
+def _craft_time_sec(ct_str):
+    """Convert craft time string like '10s', '2m 30s', '1h' to int seconds."""
+    if not ct_str or ct_str == "—":
+        return 0
+    total = 0
+    for num, unit in _re.findall(r'(\d+)([dhms])', ct_str):
+        n = int(num)
+        if unit == 'd': total += n * 86400
+        elif unit == 'h': total += n * 3600
+        elif unit == 'm': total += n * 60
+        elif unit == 's': total += n
+    return total
+
+# Group blueprints by major category -> manufacturer+family -> variants
+# major categories: Ammo, Armour, Weapons
+MAJOR_ORDER = ["Ammo", "Armour", "Weapons"]
+MAJOR_TO_ID = {
+    "Ammo":    ("ammo",    "Ammo"),
+    "Armour":  ("armour",  "Armour"),
+    "Weapons": ("weapons", "Weapons"),
+}
+
+# Build nested structure
+major_groups = {m: {} for m in MAJOR_ORDER}  # major -> family_key -> bp list
 for bp in blueprints:
-    json_records.append({
-        "category":    bp["major"],
-        "manufacturer":bp["mfr"],
-        "family":      bp["family"],
-        "part":        bp["part"],
-        "weight":      bp.get("weight", ""),
-        "tint":        bp.get("tint", ""),
-        "craft_time":  bp["craft_time"],
-        "materials": [
-            {
-                "slot":        s["name"],
-                "mineral":     s["mineral"],
-                "quantity_scu":s["qty"],
-                "stat_modifiers": s["stats"],
-            }
-            for s in bp["slots"]
-        ],
+    m = bp["major"]
+    if m not in major_groups:
+        continue
+    family_key = (bp["mfr"], bp["family"])
+    major_groups[m].setdefault(family_key, []).append(bp)
+
+categories_out = []
+for major in MAJOR_ORDER:
+    family_map = major_groups.get(major, {})
+    if not family_map:
+        continue
+    cat_id, cat_name = MAJOR_TO_ID[major]
+    items_out = []
+    for (mfr, family), bps in sorted(family_map.items()):
+        variants_out = []
+        for bp in sorted(bps, key=lambda x: (not x["is_base"], x.get("tint", ""))):
+            variant_name = "Base" if bp["is_base"] else (bp.get("tint", "") or bp["stem"])
+            slots_out = []
+            for s in bp.get("slots", []):
+                stat_mods = []
+                for sm in s.get("stats", []):
+                    stat_mods.append({
+                        "stat": sm.get("name", ""),
+                        "min":  sm.get("lo"),
+                        "max":  sm.get("hi"),
+                    })
+                slots_out.append({
+                    "slot-name":    s["name"],
+                    "mineral":      s.get("mineral", ""),
+                    "quantity-scu": round(s.get("qty", 0), 4),
+                    "stat-modifiers": stat_mods,
+                })
+            variants_out.append({
+                "name":           variant_name,
+                "weight":         bp.get("weight", ""),
+                "tint":           bp.get("tint", ""),
+                "craft-time-sec": _craft_time_sec(bp.get("craft_time", "")),
+                "slots":          slots_out,
+            })
+        items_out.append({
+            "manufacturer": mfr,
+            "family":       family,
+            "variants":     variants_out,
+        })
+    categories_out.append({
+        "category-id":   cat_id,
+        "category-name": cat_name,
+        "items":         items_out,
     })
 
-json_out = write_json(json_records, "crafting.json")
+total_count = len(blueprints)
+payload = {
+    "meta": {
+        "game_version": GAME_VERSION,
+        "generated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "count":        total_count,
+    },
+    "crafting": {
+        "type":       "crafting",
+        "version":    GAME_VERSION,
+        "categories": categories_out,
+    },
+}
+json_out = json_dir / "crafting.json"
+json_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 print(f"JSON   -> {json_out}  ({json_out.stat().st_size:,} bytes)")

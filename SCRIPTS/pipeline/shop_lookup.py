@@ -33,10 +33,18 @@ def load_shop_lookup():
     except Exception:
         return {}
     out = {}
-    for row in data.get("data", []):
-        cn = row.get("class_name")
-        if cn:
-            out.setdefault(cn.lower(), []).append(row)
+    for shop_entry in data.get("shops", []):
+        shop_name = shop_entry.get("shop", "")
+        location  = shop_entry.get("location", "")
+        for item in shop_entry.get("inventory", []):
+            cn = item.get("class-name")
+            if cn:
+                out.setdefault(cn.lower(), []).append({
+                    "shop":      shop_name,
+                    "location":  location,
+                    "buy_auec":  item.get("buy-auec"),
+                    "sell_auec": item.get("sell-auec"),
+                })
     return out
 
 

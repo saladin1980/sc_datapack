@@ -597,60 +597,115 @@ print(f"FPS gadgets:     {len(gadgets)}")
 # ---------------------------------------------------------------------------
 # JSON export
 # ---------------------------------------------------------------------------
-from pipeline.export_json import write_json
+import json
+import datetime
 
-json_records = []
+json_dir = REPORTS_DIR / "JSON"
+json_dir.mkdir(parents=True, exist_ok=True)
+
+# Build laser items
+laser_items = []
 for laser in lasers:
-    json_records.append({
-        "category":           "laser",
-        "class_name":         laser["file"],
-        "name":               laser["name"],
-        "manufacturer":       laser["mfr"],
-        "size":               laser["size"],
-        "filter_modifier":    laser["filter"],
-        "instability_modifier":laser["instab"],
-        "charge_rate_modifier":laser["rate"],
-        "window_size_modifier":laser["win"],
-        "shatter_modifier":   laser["shatter"],
-        "catastrophic_rate_modifier": laser["cat_rate"],
-        "stats":              [{"label": l, "value": v} for l, v in []],
-    })
-for mod in active_modules:
-    json_records.append({
-        "category":   "active_module",
-        "class_name": mod["file"],
-        "name":       mod["name"],
-        "manufacturer": mod["mfr"],
-        "size":       None,
-        "charges":    int(mod["charges"]) if mod["charges"] is not None else None,
-        "lifetime_s": mod["lifetime"],
-        "stats":      [{"label": l, "value": v} for l, v in mod["stats"]],
-    })
-for mod in passive_modules:
-    json_records.append({
-        "category":   "passive_module",
-        "class_name": mod["file"],
-        "name":       mod["name"],
-        "manufacturer": mod["mfr"],
-        "size":       None,
-        "charges":    None,
-        "lifetime_s": None,
-        "stats":      [{"label": l, "value": v} for l, v in mod["stats"]],
-    })
-for gadget in gadgets:
-    json_records.append({
-        "category":   "fps_gadget",
-        "class_name": gadget["file"],
-        "name":       gadget["name"],
-        "manufacturer": gadget["mfr"],
-        "size":       gadget["size"],
-        "stats":      [{"label": l, "value": v} for l, v in gadget["stats"]],
+    try:
+        size_int = int(laser["size"])
+    except (ValueError, TypeError):
+        size_int = None
+    laser_items.append({
+        "class-name":   laser["file"],
+        "name":         laser["name"],
+        "manufacturer": laser["mfr"],
+        "size":         size_int,
+        "stats": {
+            "instability-modifier":       laser["instab"],
+            "filter-modifier":            laser["filter"],
+            "charge-rate-modifier":       laser["rate"],
+            "window-size-modifier":       laser["win"],
+            "shatter-modifier":           laser["shatter"],
+            "catastrophic-rate-modifier": laser["cat_rate"],
+        },
     })
 
-json_out = write_json(json_records, "mining_gear.json", extra_meta={
-    "lasers":          len(lasers),
-    "active_modules":  len(active_modules),
-    "passive_modules": len(passive_modules),
-    "fps_gadgets":     len(gadgets),
-})
+# Build active module items
+active_items = []
+for mod in active_modules:
+    charges = int(mod["charges"]) if mod["charges"] is not None else None
+    dur = float(mod["lifetime"]) if mod["lifetime"] is not None else None
+    active_items.append({
+        "class-name":   mod["file"],
+        "name":         mod["name"],
+        "manufacturer": mod["mfr"],
+        "size":         None,
+        "charges":      charges,
+        "duration-sec": dur,
+        "stats":        [{"label": l, "value": v} for l, v in mod["stats"]],
+    })
+
+# Build passive module items
+passive_items = []
+for mod in passive_modules:
+    passive_items.append({
+        "class-name":   mod["file"],
+        "name":         mod["name"],
+        "manufacturer": mod["mfr"],
+        "size":         None,
+        "stats":        [{"label": l, "value": v} for l, v in mod["stats"]],
+    })
+
+# Build gadget items
+gadget_items = []
+for gadget in gadgets:
+    try:
+        size_int = int(gadget["size"])
+    except (ValueError, TypeError):
+        size_int = None
+    gadget_items.append({
+        "class-name":   gadget["file"],
+        "name":         gadget["name"],
+        "manufacturer": gadget["mfr"],
+        "size":         size_int,
+        "stats":        [{"label": l, "value": v} for l, v in gadget["stats"]],
+    })
+
+categories_out = [
+    {
+        "category-id":   "mining-laser",
+        "category-name": "Mining Lasers",
+        "items":         laser_items,
+    },
+    {
+        "category-id":   "mining-module-active",
+        "category-name": "Mining Modules (Active)",
+        "items":         active_items,
+    },
+    {
+        "category-id":   "mining-module-passive",
+        "category-name": "Mining Modules (Passive)",
+        "items":         passive_items,
+    },
+    {
+        "category-id":   "mining-gadget",
+        "category-name": "FPS Mining Gadgets",
+        "items":         gadget_items,
+    },
+]
+
+total_items = len(laser_items) + len(active_items) + len(passive_items) + len(gadget_items)
+payload = {
+    "meta": {
+        "game_version":  GAME_VERSION,
+        "generated_at":  datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "count":         total_items,
+        "lasers":        len(laser_items),
+        "active_modules":len(active_items),
+        "passive_modules":len(passive_items),
+        "fps_gadgets":   len(gadget_items),
+    },
+    "mining-gear": {
+        "type":       "mining-attachments",
+        "version":    GAME_VERSION,
+        "categories": categories_out,
+    },
+}
+json_out = json_dir / "mining_gear.json"
+json_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 print(f"JSON   -> {json_out}  ({json_out.stat().st_size:,} bytes)")

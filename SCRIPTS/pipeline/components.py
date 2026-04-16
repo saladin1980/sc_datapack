@@ -4,6 +4,7 @@ Scans ships/ component XMLs, extracts stats for every equippable item,
 outputs a searchable/filterable self-contained HTML page.
 """
 
+import json
 import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -24,6 +25,9 @@ from pipeline.ships import (
     _get_display_name,
     _fmt,
     _stats_badge,
+    _safe_int,
+    _bv,
+    _bv_raw,
 )
 
 RECORDS_DIR    = OUTPUT_DIR / "Data" / "Libs" / "foundry" / "records"
@@ -119,7 +123,7 @@ SKIP_TYPES  = {"", "Paint", "Parachute", "UNDEFINED", "FoodDrink",
                "MainThruster", "ManneuverThruster", "VtolThruster",
                "FuelIntake",
                "Radar", "Scanner",
-               "LifeSupportGenerator", "GravityGenerator",
+               "GravityGenerator",
                "SelfDestruct",
                "Relay",
                }
@@ -491,6 +495,317 @@ function sortTable(tblId, col) {{
 </html>"""
 
 
+# ── JSON export ───────────────────────────────────────────────────────────────
+
+# Maps every known DataCore type → category-id.
+# Multiple types can share one category-id (they merge into that category).
+# Types absent from this map fall through to "other".
+_TYPE_TO_CAT = {
+    # ── Shields ───────────────────────────────────────────────────────────────
+    "Shield":                       "shield",
+    "ShieldController":             "shield-controller",
+    # ── Power / Thermal ───────────────────────────────────────────────────────
+    "PowerPlant":                   "power-plant",
+    "Cooler":                       "cooler",
+    # ── Quantum / Jump ────────────────────────────────────────────────────────
+    "QuantumDrive":                 "quantum-drive",
+    "JumpDrive":                    "jump-drive",
+    # ── Fuel ──────────────────────────────────────────────────────────────────
+    "FuelTank":                     "fuel-tank",
+    "QuantumFuelTank":              "quantum-fuel-tank",
+    # ── Life Support ──────────────────────────────────────────────────────────
+    "LifeSupportGenerator":         "life-support",
+    # ── Weapons (combat guns + mining lasers folded in) ───────────────────────
+    "WeaponGun":                    "weapon-gun",
+    "WeaponGun_Charged":            "weapon-gun",
+    "WeaponMining":                 "weapon-gun",
+    # ── Countermeasures ───────────────────────────────────────────────────────
+    "WeaponDefensive":              "weapon-defensive",
+    # ── Missile / Bomb launchers (all rack types merged) ─────────────────────
+    "MissileLauncher":              "missile-launcher",
+    "BombLauncher":                 "missile-launcher",
+    "Bomb":                         "missile-launcher",
+    "GroundVehicleMissileLauncher": "missile-launcher",
+    # ── Missiles ──────────────────────────────────────────────────────────────
+    "Missile":                      "missile",
+    # ── Turrets (utility turrets folded in) ───────────────────────────────────
+    "Turret":                       "turret",
+    "UtilityTurret":                "turret",
+    # ── Turret Bases ──────────────────────────────────────────────────────────
+    "TurretBase":                   "turret-base",
+    # ── Cargo / Storage (grids merged) ────────────────────────────────────────
+    "Cargo":                        "cargo",
+    "CargoGrid":                    "cargo",
+    # ── Docking ───────────────────────────────────────────────────────────────
+    "DockingCollar":                "docking-collar",
+    # ── Ship Modules (Retaliator, Apollo, etc.) ───────────────────────────────
+    "Module":                       "module",
+    # ── Mining / Industrial ───────────────────────────────────────────────────
+    "Container":                    "ore-pod",      # mining pods (Cargo subtype)
+    "MiningModifier":               "mining-module",
+    "ToolArm":                      "mining-arm",
+    # ── Salvage ───────────────────────────────────────────────────────────────
+    "SalvageHead":                  "salvage-modifier",
+    "SalvageModifier":              "salvage-modifier",
+    "SalvageFillerStation":         "salvage-modifier",
+    # ── Quantum Interdiction (dampeners + QED devices share one DataCore type) ─
+    "QuantumInterdictionGenerator": "quantum-interdiction",
+    # ── Tractor / Towing Beams ────────────────────────────────────────────────
+    "TractorBeam":                  "tractor-beam",
+    "TowingBeam":                   "tractor-beam",
+    # ── External Pods (fuel pods + cargo pods share one DataCore type) ───────
+    "ExternalFuelTank":             "external-pod",
+    # ── EMP Devices ───────────────────────────────────────────────────────────
+    "EMP":                          "emp",
+    # ── Engineering (battery + fuse, both T=Misc S=Fuse) ─────────────────────
+    "Misc":                         "battery-fuse",
+    # Everything else (TargetSelector, ExternalFuelTank, etc.) → other
+}
+
+# Canonical category definitions in output order.
+# (category-id, category-name, primary-category-type, css-class)
+_CATEGORIES = [
+    ("shield",           "Shields",                      "Shield",                "cls-shield"),
+    ("shield-controller","Shield Controllers",           "ShieldController",      "cls-shield"),
+    ("power-plant",      "Power Plants",                 "PowerPlant",            "cls-power"),
+    ("cooler",           "Coolers",                      "Cooler",                "cls-cooler"),
+    ("quantum-drive",    "Quantum Drives",               "QuantumDrive",          "cls-quantum"),
+    ("jump-drive",       "Jump Drives",                  "JumpDrive",             "cls-quantum"),
+    ("fuel-tank",        "Hydrogen Fuel Tanks",          "FuelTank",              "cls-fuel"),
+    ("quantum-fuel-tank","Quantum Fuel Tanks",           "QuantumFuelTank",       "cls-qfuel"),
+    ("life-support",     "Life Support",                 "LifeSupportGenerator",  "cls-other"),
+    ("weapon-gun",       "Weapons (Ballistic / Energy)", "WeaponGun",             "cls-weapon"),
+    ("weapon-defensive", "Countermeasures",              "WeaponDefensive",       "cls-cm"),
+    ("missile-launcher", "Missile Launchers",            "MissileLauncher",       "cls-missile"),
+    ("missile",          "Missiles",                     "Missile",               "cls-missile"),
+    ("turret",           "Turrets",                      "Turret",                "cls-turret"),
+    ("turret-base",      "Turret Bases",                 "TurretBase",            "cls-turret"),
+    ("cargo",            "Cargo / Storage",              "Cargo",                 "cls-storage"),
+    ("docking-collar",   "Docking Collars",              "DockingCollar",         "cls-misc"),
+    ("module",           "Modules",                      "Module",                "cls-misc"),
+    ("ore-pod",          "Ore Pods",                     "Container",             "cls-mining"),
+    ("mining-module",    "Mining Modules",               "MiningModifier",        "cls-mining"),
+    ("mining-arm",       "Mining Arms",                  "ToolArm",               "cls-mining"),
+    ("salvage-modifier",    "Salvage Modifiers",           "SalvageModifier",              "cls-salvage"),
+    ("external-pod",        "External Pods",              "ExternalFuelTank",             "cls-storage"),
+    ("quantum-interdiction","Quantum Interdiction",       "QuantumInterdictionGenerator", "cls-quantum"),
+    ("tractor-beam",        "Tractor Beams",              "TractorBeam",                  "cls-util"),
+    ("emp",                 "EMP Devices",                "EMP",                          "cls-misc"),
+    ("battery-fuse",        "Battery / Fuse",             "Misc",                         "cls-misc"),
+    ("other",               "Other",                      "Other",                        "cls-other"),
+]
+
+# Normalize truncated DataCore manufacturer codes → canonical 4-letter codes
+_COMP_MFR_CODE_NORM = {
+    "AEG": "AEGS", "ANV": "ANVL", "BEH": "BEHR",
+    "MIS": "MISC", "KRI": "KRIG", "CRU": "CRUS",
+    "DRK": "DRAK", "KLW": "KLWE", "MNV": "MNVR",
+    "VOL": "VOLT", "GRY": "GRYO", "ORI": "ORIG",
+    "ARG": "ARGO", "TMB": "TMBL", "GAT": "GATS",
+    "KLA": "KLWE",
+    "JOK": "JOK",  "VNC": "VNC",
+}
+
+
+def _comp_stats(comp_type, stats):
+    """
+    Build a type-specific stats dict from badge tuples.
+    stats: [(label, value), ...] from parse_component_stats
+    Returns None for types without meaningful structured stats.
+    """
+    if comp_type == "Shield":
+        hp    = _bv(stats, "HP")
+        regen = _bv(stats, "Regen/s")
+        ddown = _bv(stats, "Delay (down)")
+        ddmg  = _bv(stats, "Delay (dmg)")
+        decay = _bv(stats, "Decay")
+        r = {}
+        if hp    is not None: r["hp"]               = int(hp)
+        if regen is not None: r["regen-per-sec"]    = int(regen)
+        if ddown is not None: r["delay-down-sec"]   = round(ddown, 1)
+        if ddmg  is not None: r["delay-damage-sec"] = round(ddmg, 1)
+        if decay is not None: r["decay"]            = round(decay, 2)
+        return r or None
+
+    if comp_type == "QuantumDrive":
+        spd     = _bv(stats, "Speed")
+        spl     = _bv(stats, "Spool")
+        cd      = _bv(stats, "Cooldown")
+        fgm_raw = _bv_raw(stats, "Fuel/Gm")
+        r = {}
+        if spd is not None:     r["speed-mms"]    = round(spd, 1)
+        if spl is not None:     r["spool-sec"]    = round(spl, 1)
+        if cd  is not None:     r["cooldown-sec"] = round(cd, 1)
+        if fgm_raw is not None:
+            try:
+                r["fuel-per-gm"] = round(float(str(fgm_raw).replace(",", "")), 2)
+            except (ValueError, TypeError):
+                pass
+        return r or None
+
+    if comp_type == "FuelTank":
+        cap = _bv(stats, "Fuel")
+        return {"fuel": int(cap)} if cap is not None else None
+
+    if comp_type == "QuantumFuelTank":
+        cap = _bv(stats, "Q-Fuel")
+        return {"q-fuel": int(cap)} if cap is not None else None
+
+    if comp_type in ("WeaponGun", "WeaponGun_Charged"):
+        fr  = _bv(stats, "Fire Rate")
+        am  = _bv(stats, "Ammo")
+        spd = _bv(stats, "Spd")
+        dmg = _bv(stats, "Dmg/shot")
+        ir  = _bv(stats, "Ideal")
+        mr  = _bv(stats, "Max")
+        r = {}
+        if fr  is not None: r["fire-rate-per-min"]    = int(fr)
+        if am  is not None: r["ammo"]                 = int(am)
+        if spd is not None: r["projectile-speed-mps"] = int(spd)
+        if dmg is not None: r["damage-per-shot"]      = round(dmg, 1)
+        if ir  is not None: r["ideal-range-m"]        = int(ir)
+        if mr  is not None: r["max-range-m"]          = int(mr)
+        return r or None
+
+    if comp_type == "WeaponDefensive":
+        fr  = _bv(stats, "Fire Rate")
+        am  = _bv(stats, "Ammo")
+        spd = _bv(stats, "Spd")
+        r = {}
+        if fr  is not None: r["fire-rate-per-min"]    = int(fr)
+        if am  is not None: r["ammo"]                 = int(am)
+        if spd is not None: r["projectile-speed-mps"] = int(spd)
+        return r or None
+
+    if comp_type == "Missile":
+        spd  = _bv(stats, "Speed")
+        rng  = _bv(stats, "Range")
+        lock = _bv(stats, "Lock")
+        dmg  = _bv(stats, "Damage")
+        fov  = _bv(stats, "FOV")
+        life = _bv(stats, "Life")
+        trk  = _bv_raw(stats, "Track")
+        r = {}
+        if spd  is not None: r["speed-mps"]     = int(spd)
+        if trk  is not None: r["tracking"]      = trk
+        if lock is not None: r["lock-time-sec"] = round(lock, 1)
+        if rng  is not None: r["range-m"]       = int(rng)
+        if fov  is not None: r["fov-deg"]       = int(fov)
+        if life is not None: r["lifetime-sec"]  = int(life)
+        if dmg  is not None: r["damage"]        = int(dmg)
+        return r or None
+
+    if comp_type == "PowerPlant":
+        pw = _bv(stats, "Power Out")
+        return {"power-output": round(pw, 1)} if pw is not None else None
+
+    if comp_type == "Cooler":
+        cr = _bv(stats, "Cooling/s")
+        return {"cooling-per-sec": round(cr)} if cr is not None else None
+
+    return None
+
+
+def _build_item(c, css_cls, shop_lookup):
+    """Build a single item dict from a component record."""
+    cls     = c.get("class", "")
+    name    = c.get("display_name", "") or cls
+    mfr     = c.get("mfr", "") or None
+    size_v  = _safe_int(c.get("size"))
+    grade_v = _safe_int(c.get("grade"))
+    sub_t   = c.get("sub_type") or None
+    if sub_t in ("UNDEFINED", "undefined", ""):
+        sub_t = None
+
+    size_grade = f"S{size_v} G{grade_v}" if size_v is not None and grade_v is not None else None
+
+    parts = [name.lower(), cls.lower()]
+    if mfr:   parts.append(mfr.lower())
+    if sub_t: parts.append(sub_t.lower())
+    search_text = " ".join(parts)
+
+    item_stats = _comp_stats(c["type"], c.get("stats", []))
+
+    shops_out = []
+    if shop_lookup:
+        shop_seen = set()
+        for row in shop_lookup.get(cls.lower(), []):
+            price = row.get("buy_auec", 0) or 0
+            if price <= 0:
+                continue
+            loc    = row.get("location", "")
+            vendor = row.get("shop", "")
+            key    = (loc, vendor, price)
+            if key not in shop_seen:
+                shop_seen.add(key)
+                shops_out.append({
+                    "vendor":     vendor,
+                    "location":   loc,
+                    "price-auec": price,
+                })
+
+    return {
+        "name":         name,
+        "code":         cls,
+        "manufacturer": mfr,
+        "size":         size_v,
+        "grade":        grade_v,
+        "size-grade":   size_grade,
+        "subtype":      sub_t,
+        "class-color":  css_cls,
+        "search-text":  search_text,
+        "stats":        item_stats,
+        "shops":        shops_out,
+    }
+
+
+def components_to_json(components, shop_lookup=None):
+    """
+    Transform scan_all_components() dicts into the grouped category JSON schema.
+    Output: { "components": { "categories": [...] } }
+
+    Uses _TYPE_TO_CAT to map DataCore types → category-id, allowing multiple
+    DataCore types to merge into one category (e.g. BombLauncher → missile-launcher).
+    Order follows _CATEGORIES. Unknown types fall through to 'other'.
+
+    SoftLock_EngineeringScreen items are skipped (UI system locks, not components).
+    """
+    _SORT_KEY = lambda c: (
+        _safe_int(c.get("size")) or 99,
+        _safe_int(c.get("grade")) or 99,
+        (c.get("display_name") or "").lower(),
+    )
+
+    # Group by category-id via type map; unknowns → "other"
+    by_cat = defaultdict(list)
+    for c in components:
+        cls = c.get("class", "")
+        # Skip UI/system lock elements — not real components
+        if "softlock_engineeringscreen" in cls.lower():
+            continue
+        cat_id = _TYPE_TO_CAT.get(c["type"], "other")
+        by_cat[cat_id].append(c)
+
+    # Sort each bucket
+    for items in by_cat.values():
+        items.sort(key=_SORT_KEY)
+
+    # Build output in canonical category order
+    categories = []
+    for cat_id, cat_name, cat_type, css_cls in _CATEGORIES:
+        items_raw = by_cat.get(cat_id, [])
+        items_out = [_build_item(c, css_cls, shop_lookup) for c in items_raw]
+        categories.append({
+            "category-id":   cat_id,
+            "category-name": cat_name,
+            "category-type": cat_type,
+            "count":         len(items_out),
+            "items":         items_out,
+        })
+
+    return {"components": {"categories": categories}}
+
+
 def run():
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     print("Building indexes...")
@@ -516,9 +831,11 @@ def run():
     out.write_text(html, encoding="utf-8")
     print(f"Done. Report -> {out}")
 
-    from pipeline.export_json import components_to_records, write_json
-    json_records = components_to_records(components)
-    json_out = write_json(json_records, "components.json")
+    comp_data = components_to_json(components, shop_lookup=_shop_lookup)
+    json_dir = REPORTS_DIR / "JSON"
+    json_dir.mkdir(parents=True, exist_ok=True)
+    json_out = json_dir / "components.json"
+    json_out.write_text(json.dumps(comp_data, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"JSON  -> {json_out}  ({json_out.stat().st_size:,} bytes)")
     sys.stdout.flush()
 
