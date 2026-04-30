@@ -534,7 +534,7 @@ def run():
     payload = {
         "meta": {
             "game_version": GAME_VERSION,
-            "generated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "count":        len(valid),
         },
         "items": {
