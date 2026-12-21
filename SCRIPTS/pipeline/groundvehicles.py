@@ -45,6 +45,7 @@ MOVEMENT_LABELS = {
 _SKIP_PATTERNS = (
     "_ai_", "_unmanned_", "_indestructible", "nocrimesagainst",
     "_pu_ai_", "_ea_", "_raceannouncer", "_prison",
+    "_survey",  # rsi_ursa_rover_survey: copy of the Ursa with the same id (broke the site build 2026-12-20)
 )
 
 def _should_skip(stem):

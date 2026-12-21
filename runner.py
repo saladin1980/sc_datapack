@@ -361,6 +361,12 @@ def main():
         print(f"  JSON     : {json_dir}")
     sys.stdout.flush()
 
+    # Always check the pack for duplicate ids, even when every report was skipped.
+    # One duplicate made a site build fail on 2026-12-20.
+    from pipeline.check_pack import run as check_pack
+    if check_pack(json_dir):
+        sys.exit(1)
+
 
 if __name__ == "__main__":
     main()
