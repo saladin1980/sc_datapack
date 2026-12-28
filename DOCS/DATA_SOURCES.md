@@ -6,33 +6,33 @@ How the pipeline reads from `Data.p4k` (153.8 GB, 1,287,040 files).
 
 ## Extraction approach
 
-The pipeline does NOT perform a bulk file extraction from Data.p4k.
-Instead it uses three targeted methods:
+The pipeline does NOT unpack Data.p4k in bulk.
+It reads only what it needs, in three ways:
 
-**1. DataCore binary (primary — ~24,700 records)**
+**1. DataCore binary (primary, ~24,700 records)**
 `scdatatools` opens `Data.p4k` and reads `Data/Game2.dcb` (285 MB, DataCore binary) in-memory.
 Records are filtered by prefix, converted to XML, sanitised, and written to `Data_Extraction/`.
-This avoids touching the 150+ GB of meshes, textures, audio, and other assets entirely.
+The 150+ GB of meshes, textures, audio, and other assets are never touched.
 
-> **DataCore contains:** item stats, names, manufacturers, damage values, ship specs, cargo, insurance —
+> **DataCore contains:** item stats, names, manufacturers, damage values, ship specs, cargo, insurance:
 > everything that describes *what* an item is. It does **not** contain shop/vendor/price data.
 
-**2. Localization files (direct extract — 12 files)**
+**2. Localization files (direct extract, 12 files)**
 `Data/Localization/*/global.ini` files are extracted directly from the archive.
 These contain all display name strings keyed by UUID.
 
-**3. Scripts directory (direct extract — 119 files)**
+**3. Scripts directory (direct extract, 119 files)**
 `Data/Scripts/ShopInventories/*.json` files are extracted directly from the archive
-(same method as localization — no DataCore/scdatatools DataCore parsing needed).
+(the same way as localization, with no DataCore parsing).
 This is where **vendor/shop/price data lives**, entirely separate from DataCore records.
 
 | File path | What it contains | Status |
 |---|---|---|
-| `Data/Scripts/ShopInventories/` | Which items are sold at which shops, at what price | **Implemented** — `shops.py` |
+| `Data/Scripts/ShopInventories/` | Which items are sold at which shops, at what price | **Implemented** in `shops.py` |
 | `Data/Scripts/Loadouts/` | Default component loadouts each ship spawns with | Future |
 
 > **Key distinction:** DataCore = *what* items are (stats, properties). Scripts/ = *where* items are sold
-> and at what price. These are completely separate data sources in the archive.
+> and at what price. They are separate data sources in the archive.
 
 ---
 
@@ -90,7 +90,7 @@ Data_Extraction/Data/Scripts/ShopInventories/
 
 ## Not currently used
 
-Data that could expand future pipeline stages:
+Data a later version of the pipeline could use:
 
 ```
 Data/Scripts/Loadouts/           13 MB   — default ship component loadouts (what ships spawn with)

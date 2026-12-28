@@ -1,9 +1,9 @@
-# P4K Extraction — Architecture & Reference
+# P4K extraction: architecture and reference
 
 ## How the pipeline extracts data
 
-The pipeline uses `scdatatools` to read `Data.p4k` — it does **not** do a bulk
-file extraction (which would dump ~223 GB to disk and take hours).
+The pipeline uses `scdatatools` to read `Data.p4k`. It does **not** extract
+everything, which would dump ~223 GB to disk and take hours.
 
 ### What actually happens
 
@@ -36,14 +36,14 @@ Data.p4k (153.8 GB, 1,287,040 files)
                                      └── 5,994 entries (class_name, shop, location, price)
 ```
 
-This approach reads only ~367 MB from the 153.8 GB archive and avoids touching
-the 3D meshes, textures, audio, and other assets entirely.
+That reads only ~367 MB of the 153.8 GB archive. The 3D meshes, textures, audio,
+and other assets are never touched.
 
 ---
 
 ## P4K directory breakdown
 
-Reference table showing what's in the archive and why we skip most of it:
+What's in the archive, and why we skip most of it:
 
 | Directory            | Size      | Files     | Status |
 |----------------------|-----------|-----------|--------|
@@ -77,7 +77,7 @@ On a new game patch, runner.py detects the mismatch, clears stale HTML reports, 
 
 ## XML sanitisation
 
-DataCore XML dumps require sanitisation before Python's `xml.etree` can parse them:
+DataCore XML dumps have to be sanitised before Python's `xml.etree` can parse them:
 
 ```python
 _INVALID_ATTR = re.compile(r'\s+(?:[0-9][^\s=]*)?\s*=\s*"[^"]*"')  # attrs starting with digit
@@ -91,7 +91,7 @@ Result: 24,316 / 24,317 records parse cleanly after sanitisation.
 
 ## Implemented: ShopInventories
 
-`Data/Scripts/ShopInventories/*.json` — 119 files, ~2 MB.
+`Data/Scripts/ShopInventories/*.json`: 119 files, ~2 MB.
 
 Shop files use the format:
 ```json
@@ -107,9 +107,9 @@ Shop files use the format:
 
 Item UUIDs are cross-referenced with the DataCore UUID index (`build_uuid_index()` from `ships.py`)
 to resolve each UUID to a class name and display name. Unresolved UUIDs (commodity/resource terminal
-items not in DataCore extraction) are dropped — 323 entries across the 119 files.
+items not in DataCore extraction) are dropped: 323 entries across the 119 files.
 
-Output: `shops.json` — flat join table, one row per shop × item:
+Output: `shops.json`, a flat join table with one row per shop × item:
 ```
 { shop_file, shop, location, class_name, name, category, buy_auec, sell_auec }
 ```

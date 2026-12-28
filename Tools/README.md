@@ -1,13 +1,13 @@
 # Tools
 
-This folder holds external tools required by the pipeline.
-**Nothing here is committed to git** — you install these yourself.
+External tools the pipeline needs.
+**Nothing here is committed to git.** You install these yourself.
 
 ---
 
 ## Python venv
 
-The virtual environment for running the pipeline scripts.
+The virtual environment the pipeline scripts run in.
 
 ```bash
 # Create (from repo root)
@@ -28,7 +28,7 @@ Set up once. Activate before running any pipeline script or `runner.py`.
 
 ---
 
-## unp4k — CryXML converter
+## unp4k (CryXML converter)
 
 `unforge.exe` (part of the unp4k suite) converts CryXML binary files
 to plain XML after extraction. Downloaded automatically by `runner.py`

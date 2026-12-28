@@ -1,7 +1,6 @@
 # SC DataPack Pipeline
 
-Extraction and parsing pipeline for Star Citizen's `Data.p4k`.
-Produces human-readable HTML reference reports and machine-readable JSON exports from raw game data — no AI, pure Python.
+Reads Star Citizen's `Data.p4k` and turns the raw game data into HTML reports you can browse and JSON files your own tools can use. It's plain Python, with no AI involved.
 
 > **Live reports →** <https://saladin1980.github.io/sc_datapack/>
 
@@ -11,51 +10,51 @@ Produces human-readable HTML reference reports and machine-readable JSON exports
 
 | Report | Items | Description |
 |---|---|---|
-| [Ships](https://saladin1980.github.io/sc_datapack/ships_preview.html) | 257 | Full loadout — every hardpoint and system port resolved to its component, with stats (shields, power, cooling, QD, thrusters, weapons, cargo, IFCS speeds), insurance times. Includes purchase locations and prices where available. |
-| [Components](https://saladin1980.github.io/sc_datapack/components_preview.html) | 1,791 | All equippable ship components by type — searchable, key stats per item, sold-at locations inline |
-| [Armor](https://saladin1980.github.io/sc_datapack/armor_preview.html) | 2,208 | All player armor by slot and tier — damage resistances, temperature, radiation, signatures, storage, purchase locations |
-| [Weapons](https://saladin1980.github.io/sc_datapack/weapons_preview.html) | 618 | Ship weapons, FPS personal weapons, and attachments — damage, fire rate, bullet speed, mag capacity, range, purchase locations |
-| [Ground Vehicles](https://saladin1980.github.io/sc_datapack/groundvehicles.html) | 27 | All player ground vehicles — specs, dimensions, insurance times |
-| [Items](https://saladin1980.github.io/sc_datapack/items_preview.html) | 501 | Consumables, food & drink, melee weapons, throwables, tools, hacking chips — purchase locations where available |
-| [Shops](https://saladin1980.github.io/sc_datapack/shops.html) | 6,300+ | All shop terminal inventories — what sells where and at what price. Filterable by location and category. |
+| [Ships](https://saladin1980.github.io/sc_datapack/ships_preview.html) | 257 | Full loadout: every hardpoint and system port resolved to its component, with stats (shields, power, cooling, QD, thrusters, weapons, cargo, IFCS speeds), insurance times. Includes purchase locations and prices where available. |
+| [Components](https://saladin1980.github.io/sc_datapack/components_preview.html) | 1,791 | All equippable ship components by type, searchable, with key stats and where each one is sold |
+| [Armor](https://saladin1980.github.io/sc_datapack/armor_preview.html) | 2,208 | All player armor by slot and tier: damage resistances, temperature, radiation, signatures, storage, purchase locations |
+| [Weapons](https://saladin1980.github.io/sc_datapack/weapons_preview.html) | 618 | Ship weapons, FPS personal weapons, and attachments: damage, fire rate, bullet speed, mag capacity, range, purchase locations |
+| [Ground Vehicles](https://saladin1980.github.io/sc_datapack/groundvehicles.html) | 27 | All player ground vehicles: specs, dimensions, insurance times |
+| [Items](https://saladin1980.github.io/sc_datapack/items_preview.html) | 501 | Consumables, food & drink, melee weapons, throwables, tools, hacking chips. Includes purchase locations where available |
+| [Shops](https://saladin1980.github.io/sc_datapack/shops.html) | 6,300+ | All shop terminal inventories: what sells where and at what price. Filterable by location and category. |
 | [Mining](https://saladin1980.github.io/sc_datapack/mining_report.html) | — | Mineable elements with base values, resistance, and instability. Rock compositions by planet/moon. FPS mineable locations. |
 | [Mining Gear](https://saladin1980.github.io/sc_datapack/mining_attachments_report.html) | — | Ship mining lasers, active/passive laser modules with stat modifiers, FPS mining gadgets |
-| [Crafting](https://saladin1980.github.io/sc_datapack/crafting_report.html) | 998 | All crafting blueprints — material requirements, craft times, stat modifier slots, item families and variants by manufacturer |
-| [Crafting Calculator](https://saladin1980.github.io/sc_datapack/crafting_calculator.html) | — | Interactive browser tool — enter your mineral inventory, see exactly what you can craft. No server required. |
+| [Crafting](https://saladin1980.github.io/sc_datapack/crafting_report.html) | 998 | All crafting blueprints: material requirements, craft times, stat modifier slots, item families and variants by manufacturer |
+| [Crafting Calculator](https://saladin1980.github.io/sc_datapack/crafting_calculator.html) | — | Enter the minerals you have and see what you can craft. Runs in your browser, no server needed. |
 | [Loot Tables](https://saladin1980.github.io/sc_datapack/loot_report.html) | 190 | Loot tables by location type (UGF, derelict, distribution center, contested zone, etc.) with archetype slot breakdown and weights |
 
-All reports are also exported as JSON (`reports/JSON/`) — see [JSON exports](#json-exports) below.
+All reports are also exported as JSON (`reports/JSON/`). See [JSON exports](#json-exports) below.
 
 ---
 
 ## Quick start
 
-**Step 1 — Clone the repo:**
+**Step 1: Clone the repo**
 ```
 git clone https://github.com/saladin1980/sc_datapack.git
 cd sc_datapack
 ```
 
-**Step 2 — Point it at your game files (no copying needed):**
+**Step 2: Point it at your game files (no copying needed)**
 
-> If you installed Star Citizen to the default location (`C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\`) you can **skip this step entirely** — the pipeline finds `Data.p4k` automatically.
+> If you installed Star Citizen to the default location (`C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\`) you can **skip this step**: the pipeline finds `Data.p4k` automatically.
 
 If you installed to a custom path, copy `.env.example` to `.env` and set:
 ```
 SC_P4K_PATH=D:\StarCitizen\LIVE\Data.p4k
 ```
 
-> Data.p4k is ~150 GB. Do **not** copy it — just point the pipeline at your existing install.
+> Data.p4k is ~150 GB. Do **not** copy it. Point the pipeline at your existing install.
 
-**Step 3 — Run:**
+**Step 3: Run it**
 ```
 python runner.py
 ```
 
-That's it. Dependencies are installed automatically on first run (~1-2 min).
-Reports land in `reports\` when done (~12 min first run on NVMe, longer on SATA SSD/HDD, significantly longer on portable/USB drives — ~5 min cached regardless of drive speed).
+The first run installs the dependencies by itself (~1-2 min).
+The reports end up in `reports\`. The first run takes ~12 min on an NVMe drive, longer on a SATA SSD or HDD, and much longer on a portable/USB drive. Once the data is cached, a run takes ~5 min on any drive.
 
-**Only requirement:** Python 3.12+ — [python.org](https://www.python.org/downloads/)
+**Only requirement:** Python 3.12+ from [python.org](https://www.python.org/downloads/)
 
 ---
 
@@ -87,19 +86,19 @@ python runner.py --only ships          # run a single report (always runs it)
 
 Valid `--only` names: `ships` · `components` · `armor` · `weapons` · `vehicles` · `items` · `shops` · `mining` · `mining gear` · `crafting` · `crafting calc` · `loot tables`
 
-**Smart caching — the pipeline skips work it's already done:**
-- Re-running after reports are built is instant (HTML exists → skip)
-- A new game patch auto-clears stale reports so they rebuild against fresh data
+**Caching: the pipeline skips work it has already done**
+- Re-running after the reports are built is instant (HTML exists → skip)
+- A new game patch clears the old reports, so they rebuild from the new data
 - `--force` rebuilds all reports without re-extracting
 
 **Crash recovery:**
-If the run is interrupted mid-way, just re-run with no flags. Extraction is skipped if the version already matches, and only the missing HTML reports are rebuilt. Nothing is ever re-done unnecessarily.
+If a run is interrupted, run it again with no flags. It skips extraction if the version already matches and rebuilds only the missing HTML reports.
 
 ---
 
 ## Individual scripts
 
-All scripts can be run standalone with the venv active:
+You can run any script on its own with the venv active:
 
 ```bash
 python SCRIPTS\pipeline\extractor.py                   # extraction only
@@ -117,7 +116,7 @@ python SCRIPTS\pipeline\crafting_calculator.py         # crafting calculator (no
 python SCRIPTS\pipeline\loot_report.py                 # loot tables report + loot_tables.json
 ```
 
-> Run `shops.py` before other reports — it writes `shops.json` which the other scripts use for "Available at" sections.
+> Run `shops.py` before other reports. It writes `shops.json`, which the other scripts use for "Available at" sections.
 
 ---
 
@@ -138,17 +137,17 @@ Schemas for each file are documented in `JSONTEMPLATES/`.
 
 | File | Domain key | Structure |
 |---|---|---|
-| `ships.json` | `ships` | Flat array — each ship has `id`, `name`, `manufacturer`, `variant`, `stats.flight {}`, `ports []` (flat adjacency list), `shops []` |
-| `components.json` | `components` | Category-grouped — `categories[]` → `items[]`. Each item has `class-name`, `name`, `manufacturer`, `size`, `grade`, `stats [{label, value}]`, `shops []` |
-| `armor.json` | `armor` | Slot-grouped — `slots[]` (helmet/torso/arms/legs/undersuit/backpack) → `items[]`. Each item has nested `stats { damage-resistance {}, temperature {}, radiation {}, signatures [] }` |
-| `weapons.json` | `weapons` | Category-grouped — `categories[]` (ship/fps/attachments) → `items[]`. Ship/FPS items have `stats { damage {}, fire-rate-rpm, range {} }` |
-| `ground_vehicles.json` | `vehicles` | `list[]` — each vehicle has `stats { dimensions-m {}, insurance {} }` |
-| `items.json` | `items` | Category-grouped — `categories[]` → `items[]`. Categories: food-drink, medical-stim, melee, throwable, deployable, tool-gadget, hacking-tool, misc |
-| `shops.json` | `shops` | Shop-grouped — one entry per terminal: `{ shop, location, inventory [] }`. Each inventory item has `class-name`, `buy-auec`, `sell-auec` |
-| `mining.json` | *(flat)* | Three peer arrays at top level: `elements []`, `compositions []`, `planet-mineables []`. Each element has `optimal-window { mid, thin }`, `locations []` |
-| `mining_gear.json` | `mining-gear` | Category-grouped — categories: mining-laser, mining-module-active, mining-module-passive, mining-gadget |
-| `crafting.json` | `crafting` | Category-grouped — categories: ammo/armour/weapons → `items []` → `variants []` → `slots []`. Each slot has `mineral`, `quantity-scu`, `stat-modifiers []` |
-| `loot_tables.json` | `loot` | Category-grouped — `categories []` → `loot-tables []` → `archetypes []`. Each archetype has `weight`, `max-results` |
+| `ships.json` | `ships` | Flat array. Each ship has `id`, `name`, `manufacturer`, `variant`, `stats.flight {}`, `ports []` (flat adjacency list), `shops []` |
+| `components.json` | `components` | Grouped by category: `categories[]` → `items[]`. Each item has `class-name`, `name`, `manufacturer`, `size`, `grade`, `stats [{label, value}]`, `shops []` |
+| `armor.json` | `armor` | Grouped by slot: `slots[]` (helmet/torso/arms/legs/undersuit/backpack) → `items[]`. Each item has nested `stats { damage-resistance {}, temperature {}, radiation {}, signatures [] }` |
+| `weapons.json` | `weapons` | Grouped by category: `categories[]` (ship/fps/attachments) → `items[]`. Ship/FPS items have `stats { damage {}, fire-rate-rpm, range {} }` |
+| `ground_vehicles.json` | `vehicles` | `list[]`. Each vehicle has `stats { dimensions-m {}, insurance {} }` |
+| `items.json` | `items` | Grouped by category: `categories[]` → `items[]`. Categories: food-drink, medical-stim, melee, throwable, deployable, tool-gadget, hacking-tool, misc |
+| `shops.json` | `shops` | Grouped by shop, one entry per terminal: `{ shop, location, inventory [] }`. Each inventory item has `class-name`, `buy-auec`, `sell-auec` |
+| `mining.json` | *(flat)* | Three arrays at the top level: `elements []`, `compositions []`, `planet-mineables []`. Each element has `optimal-window { mid, thin }`, `locations []` |
+| `mining_gear.json` | `mining-gear` | Grouped by category: mining-laser, mining-module-active, mining-module-passive, mining-gadget |
+| `crafting.json` | `crafting` | Grouped by category: ammo/armour/weapons → `items []` → `variants []` → `slots []`. Each slot has `mineral`, `quantity-scu`, `stat-modifiers []` |
+| `loot_tables.json` | `loot` | Grouped by category: `categories []` → `loot-tables []` → `archetypes []`. Each archetype has `weight`, `max-results` |
 
 ---
 
@@ -176,8 +175,8 @@ mining/                   — mineable elements, rock compositions
 commodityconfiguration/   — commodity and resource type indexes
 ```
 
-ShopInventories JSON files are extracted directly from the archive — no DataCore parsing needed.
-No full archive extraction ever happens — `Data.p4k` is never modified or fully unpacked.
+ShopInventories JSON files are extracted straight from the archive, with no DataCore parsing.
+The pipeline never modifies `Data.p4k` and never unpacks all of it.
 
 ---
 
@@ -187,19 +186,19 @@ The pipeline uses [scdatatools](https://gitlab.com/scmodding/frameworks/scdatato
 
 Because the PyPI release (1.0.4) predates several Star Citizen format changes, the pipeline bundles patch files in `patches/scdatatools/` that are applied automatically over the PyPI install on every first run:
 
-- **`forge/`** — DataCore v6 parser support (SC 4.7+ changed the DCB binary format)
-- **`sc/`** — `Game2.dcb` path fix + additional modules missing from PyPI
-- **`engine/`** — `constants.py` and `model_utils.py` missing from PyPI release
+- **`forge/`**: DataCore v6 parser support (SC 4.7+ changed the DCB binary format)
+- **`sc/`**: `Game2.dcb` path fix + additional modules missing from PyPI
+- **`engine/`**: `constants.py` and `model_utils.py` missing from PyPI release
 
-No manual patching needed — `runner.py` handles this automatically.
+`runner.py` applies them, so you don't need to patch anything by hand.
 
 ---
 
 ## Stack
 
-- **[scdatatools](https://gitlab.com/scmodding/frameworks/scdatatools)** — DataCore binary parsing and P4K access (auto-installed + patched on first run)
-- **Python 3.12 stdlib** — `xml.etree`, `pathlib`, `json`, `zipfile`
-- No AI, no heavy dependencies, no database required
+- **[scdatatools](https://gitlab.com/scmodding/frameworks/scdatatools)** for DataCore binary parsing and P4K access (auto-installed + patched on first run)
+- **Python 3.12 stdlib**: `xml.etree`, `pathlib`, `json`, `zipfile`
+- No AI, no database and no heavy dependencies
 
 ---
 

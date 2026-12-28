@@ -1,8 +1,8 @@
-# Field Mapping — DataCore XML → JSON Output
+# Field mapping: DataCore XML → JSON output
 
 This document maps every DataCore XML attribute the pipeline reads to the JSON field
-it produces. Use this to understand exactly where each output value comes from in the
-raw game data, or to diagnose unexpected values.
+it produces. Use it to find where an output value comes from in the raw game data,
+or why a value looks wrong.
 
 ---
 
@@ -102,7 +102,7 @@ Records source: `Data_Extraction/Data/Libs/foundry/records/entities/scitem/ships
 | `AttachDef.Localization.Name` | Loc key → global.ini | `name` |
 | `parse_component_stats()` | Reads type-specific child elements; returns `[(label, value)]` | `stats[]` |
 
-**Stats parsing** — `parse_component_stats()` reads type-specific XML elements per component type.
+**Stats parsing:** `parse_component_stats()` reads type-specific XML elements per component type.
 Output is human-readable label/value pairs, e.g. `{"label": "EM Resistance", "value": "87%"}`.
 
 ---
@@ -166,7 +166,7 @@ Records sources:
 | `AttachDef.Tags` | Space-separated tag string | `tags` (attachments only) |
 | `SCItemPurchasableParams.microSCU` | Inventory size | `inventory_scu` |
 
-**Ship weapons (`AttachDef.Type == "WeaponGun"`) and FPS weapons (`"WeaponPersonal"`) — additional fields:**
+**Ship weapons (`AttachDef.Type == "WeaponGun"`) and FPS weapons (`"WeaponPersonal"`), additional fields:**
 
 | XML element / attribute | Notes | JSON field |
 |---|---|---|
@@ -185,7 +185,7 @@ Records sources:
 | `SAmmoContainerComponentParams.maxAmmoCount` | Via magazine XML chain (FPS only) | `mag_capacity` |
 | `SItemPortDef` child elements | Port tag values enumerate accepted attachment types | `attachment_slots[]` |
 
-**FPS display type** — resolved via `SCItemPurchasableParams.displayName` loc key
+**FPS display type:** resolved via `SCItemPurchasableParams.displayName` loc key
 (e.g. `"@ui_AMRS_WeaponClass_Rifle"` → `"Rifle"`).
 
 **Ammo chain for FPS weapons:**
@@ -230,11 +230,11 @@ Filtered: NPC/AI variants removed (same `_SKIP_PATTERNS` logic as ships.py).
 ## items.py → items.json
 
 Records sources (multiple scitem subdirectories):
-- `entities/scitem/consumables/` — medical items, stims, food, drink
-- `entities/scitem/fps_devices/` — tools and gadgets
-- `entities/scitem/weapons/melee/` — melee weapons
-- `entities/scitem/weapons/throwable/` — grenades, throwables
-- `entities/scitem/carryables/1h/` and `carryables/2h/` — misc carryables (type-filtered)
+- `entities/scitem/consumables/`: medical items, stims, food, drink
+- `entities/scitem/fps_devices/`: tools and gadgets
+- `entities/scitem/weapons/melee/`: melee weapons
+- `entities/scitem/weapons/throwable/`: grenades, throwables
+- `entities/scitem/carryables/1h/` and `carryables/2h/`: misc carryables (type-filtered)
 
 | XML element / attribute | Notes | JSON field |
 |---|---|---|
@@ -291,11 +291,11 @@ localization name becomes `name`. The item's XML directory path determines `cate
 **Unresolved UUIDs:** 323 items across the 119 files could not be resolved via the UUID index
 (commodity/resource terminal items not present in the DataCore extraction). These are dropped.
 
-**Output:** flat join table — one row per shop × item. 5,994 rows total.
+**Output:** flat join table, one row per shop × item. 5,994 rows total.
 
 ---
 
-## shop_lookup.py — cross-report shop injection
+## shop_lookup.py: cross-report shop injection
 
 `shop_lookup.py` is a standalone shared module (no pipeline imports — avoids circular dependencies).
 It reads `shops.json` at report-generation time and is imported by all five report scripts.

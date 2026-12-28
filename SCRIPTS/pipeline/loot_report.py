@@ -275,9 +275,9 @@ table tr:hover td{{background:rgba(35,38,52,.6)}}
   <h1>Loot Tables Report</h1>
   <div class="sub">{total_tables} loot tables &bull; {len(archetypes)} archetypes resolved</div>
   <div class="note">
-    <strong style="color:#f5a742">Note:</strong> Loot archetypes use a tag-based system — items are matched by UUID tags, not direct item references.
-    Archetype names show the slot category (e.g. "Pistol Ammunition", "Scrip Merc"). Full item-level resolution requires
-    tracing item tags through the EntityClassDefinition records.
+    <strong style="color:#f5a742">Note:</strong> Loot archetypes match items by UUID tags. They don't reference items directly.
+    Archetype names show the slot category (e.g. "Pistol Ammunition", "Scrip Merc"). To list the actual items, you'd have to
+    trace the item tags through the EntityClassDefinition records.
   </div>
 </div>
 <div class="tabs">{tab_buttons}</div>

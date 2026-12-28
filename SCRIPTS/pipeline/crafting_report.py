@@ -565,12 +565,12 @@ body{{background:#13141A;color:#CCCCCC;font-family:'Outfit',sans-serif;font-size
     <div class="explainer-title">&#9432; How to read this report &amp; known limitations</div>
     <div class="explainer-body">
       <p><strong>How crafting works:</strong> Each blueprint has 2&ndash;3 <em>material slots</em> (e.g. Armored Carapace, Frame, Barrel).
-      You fill each slot with a specific crafting material. The material you choose determines which stats get modified and by how much &mdash;
-      quality of the material (0&ndash;1000) then sets where in the modifier range the final item lands.</p>
+      You fill each slot with a specific crafting material. The material you choose decides which stats change and the range they can change by.
+      The material's quality (0&ndash;1000) then sets where in that range the final item lands.</p>
       <p><strong>Reading the modifier ranges:</strong> <span style="color:#888888">Damage Mitigation: -15%&rarr;+15%</span> means
       a low-quality material gives &minus;15% damage mitigation, a high-quality material gives +15%.
       Slot choice locks in <em>which</em> stats are affected; material quality locks in <em>how much</em>.</p>
-      <p><strong>Materials (minerals):</strong> Each slot is filled with a specific mineable resource &mdash;
+      <p><strong>Materials (minerals):</strong> Each slot is filled with a specific mineable resource,
       shown in <span style="color:#4ade9a">green</span> next to the SCU quantity.
       Materials are standard Star Citizen mineables (Hephaestanite, Iron, Tungsten, Ouratite, Aslarite, Taranite, Gold, Corundum, etc.).
       The SCU amount is small (0.01&ndash;0.10 SCU) but must be the correct mineral type.

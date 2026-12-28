@@ -37,17 +37,17 @@ Tools\venv\Scripts\python.exe SCRIPTS\pipeline\groundvehicles.py
 Tools\venv\Scripts\python.exe SCRIPTS\pipeline\items.py
 ```
 
-Or use `runner.py --only <name>` to run one report in context — see the main README.
+Or use `runner.py --only <name>` to run one report. See the main README.
 
 ## Import structure
 
 Each script adds `SCRIPTS\` to `sys.path` and imports from `config.settings` (for paths + GAME_VERSION).
 Report scripts also import shared helpers from `pipeline.ships` (localization index, UUID index builders).
-All report scripts import `pipeline.shop_lookup` for shop-availability data (safe — no pipeline imports inside).
-All JSON export is handled by `pipeline.export_json` — called at the end of each report script's `run()`.
+All report scripts import `pipeline.shop_lookup` for shop-availability data. It's safe to import because it has no pipeline imports of its own.
+`pipeline.export_json` handles all JSON export. It's called at the end of each report script's `run()`.
 
 ## Dependencies
 
-`scdatatools` is the only non-stdlib dependency — auto-installed by `runner.py` on first run from the
+`scdatatools` is the only non-stdlib dependency. `runner.py` installs it on the first run from the
 upstream git repo (PyPI version 1.0.4 is broken on Python 3.12).
 Everything else is Python 3.12 stdlib: `xml.etree`, `pathlib`, `json`, `zipfile`, `re`.

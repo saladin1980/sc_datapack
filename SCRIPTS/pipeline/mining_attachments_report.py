@@ -394,7 +394,7 @@ passive_cards = "".join(module_card(m, False) for m in passive_modules)
 modules_html = f"""
 <div class="sub-section">
   <div class="sub-header"><span class="sub-icon act">ACT</span> Active Modules <span class="dim">({len(active_modules)})</span></div>
-  <div class="note-box">Active modules are single-use consumables with limited charges. Activate during mining to apply effects for a fixed duration.</div>
+  <div class="note-box">Active modules are single-use consumables with limited charges. Activate one while mining and its effects last for a fixed time.</div>
   <div class="card-grid">{active_cards}</div>
 </div>
 <div class="sub-section">
@@ -527,7 +527,7 @@ footer{{text-align:center;padding:24px;color:#484f58;font-size:12px;border-top:1
 
 <div class="page-header">
   <h1>Mining Attachments</h1>
-  <div class="sub">Ship mining lasers, mining modules, and FPS mining gadgets — full stats from DataCore</div>
+  <div class="sub">Ship mining lasers, mining modules, and FPS mining gadgets, with full stats from DataCore</div>
   <div class="summary-pills">
     <div class="pill"><div class="num">{len(lasers)}</div><div class="lbl">Mining Lasers</div></div>
     <div class="pill"><div class="num">{len(active_modules)}</div><div class="lbl">Active Modules</div></div>
@@ -564,7 +564,7 @@ footer{{text-align:center;padding:24px;color:#484f58;font-size:12px;border-top:1
   <!-- GADGETS -->
   <div id="tab_gadgets" class="panel">
     <div class="note-box">
-      <strong style="color:#f5a742">FPS Mining Gadgets</strong> — Placed directly on a rock deposit before mining. Stats shown are from in-game descriptions. Only one gadget may be active per deposit safely.
+      <strong style="color:#f5a742">FPS Mining Gadgets</strong> go directly on a rock deposit before you mine it. The stats come from the in-game descriptions. Only one gadget can safely be active per deposit.
     </div>
     {gadgets_html}
   </div>
