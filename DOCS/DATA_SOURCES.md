@@ -14,8 +14,8 @@ It reads only what it needs, in three ways:
 Records are filtered by prefix, converted to XML, sanitised, and written to `Data_Extraction/`.
 The 150+ GB of meshes, textures, audio, and other assets are never touched.
 
-> **DataCore contains:** item stats, names, manufacturers, damage values, ship specs, cargo, insurance:
-> everything that describes *what* an item is. It does **not** contain shop/vendor/price data.
+> **DataCore contains:** item stats, names, manufacturers, damage values, ship specs, cargo, insurance.
+> That's everything that describes *what* an item is. It does **not** contain shop/vendor/price data.
 
 **2. Localization files (direct extract, 12 files)**
 `Data/Localization/*/global.ini` files are extracted directly from the archive.
